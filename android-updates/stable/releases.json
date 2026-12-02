@@ -981,7 +981,7 @@
    "web_version": "2026.11.24-2224.7c810c4",
    "git_commit": "7c810c483f8fbd746ec35e07b54ebec70795a966",
    "published_at": "2026-11-24T22:25:10.852Z",
-   "status": "published",
+   "status": "superseded",
    "update_policy": "recommended",
    "min_native_version_code": 3,
    "native": {
@@ -1025,6 +1025,60 @@
      "at": "2026-11-24T22:25:11.375Z",
      "step": "signature",
      "detail": "manifeste 1795559069 signé et revérifié (218 fichiers)"
+    }
+   ]
+  },
+  {
+   "app_id": "ci.anagroci.fieldbuying",
+   "channel": "stable",
+   "sequence": 1796213125,
+   "web_version": "2026.12.02-1205.5b85ee6",
+   "git_commit": "5b85ee6e96d06954f31f4fa1db4c67a13cc1d7aa",
+   "published_at": "2026-12-02T12:08:23.256Z",
+   "status": "published",
+   "update_policy": "recommended",
+   "min_native_version_code": 3,
+   "native": {
+    "latest_version_code": 10,
+    "latest_version_name": "1.4.3",
+    "procedure": "Nouvel APK : demander le fichier signé au Branch Manager (canal interne), vérifier l’empreinte du certificat dans « Version et mises à jour », synchroniser jusqu’à 0 opération en attente, puis installer PAR-DESSUS l’application existante (ne jamais désinstaller)."
+   },
+   "supabase_compat": "20261123100100",
+   "queue_schema": "anagroci_ops_offline@1+aflp_farmer_registry_db@1+aflp_plot_map_db@1",
+   "rollback_of": null,
+   "revoked_sequences": [],
+   "files": 218,
+   "objects_written": 3,
+   "steps": [
+    {
+     "at": "2026-12-02T12:08:16.007Z",
+     "step": "préconditions",
+     "detail": "arbre propre, compatibilité native vérifiée"
+    },
+    {
+     "at": "2026-12-02T12:08:22.980Z",
+     "step": "contrôle",
+     "detail": "OK · node .github/scripts/verifier-js.mjs"
+    },
+    {
+     "at": "2026-12-02T12:08:23.093Z",
+     "step": "contrôle",
+     "detail": "OK · node .github/scripts/verifier-liens.mjs"
+    },
+    {
+     "at": "2026-12-02T12:08:23.176Z",
+     "step": "contrôle",
+     "detail": "OK · node tests/offline-field-static.mjs"
+    },
+    {
+     "at": "2026-12-02T12:08:23.256Z",
+     "step": "objets",
+     "detail": "3 nouveau(x) fichier(s) dans le magasin"
+    },
+    {
+     "at": "2026-12-02T12:08:23.284Z",
+     "step": "signature",
+     "detail": "manifeste 1796213125 signé et revérifié (218 fichiers)"
     }
    ]
   }
