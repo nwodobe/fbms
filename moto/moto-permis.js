@@ -15,6 +15,7 @@
   g.MOTO_PERMIS = function (I) {
     var C = I.C, S = I.S, esc = I.esc, $$ = I.$$, tableau = I.tableau, action = I.action, champ = I.champ, modale = I.modale,
         rpc = I.rpc, lire = I.lireTable, peut = I.peut, ND = C.ND;
+    if (!I.$) I.$ = function (sel, r) { return (r || document).querySelector(sel); };
     var CATEGORIES = ['A1', 'A', 'B', 'C', 'D', 'E'];
     var LIB = { VALIDE: 'Valide', EXPIRE_BIENTOT: 'Expire bientôt', EXPIRE: 'Expiré', EN_VERIFICATION: 'À vérifier sur l\'original',
       CONFORME: 'Conforme', NON_CONFORME: 'Non conforme', REMPLACE: 'Remplacé (renouvelé)', RETIRE: 'Retiré', RETRAIT_LEVE: 'Retrait levé (à redéposer)', ANNULE: 'Annulé (erreur de titulaire)', AUCUN_PERMIS_VALIDE: 'Aucun permis valide', AUCUN: 'Aucun permis enregistré' };
@@ -117,13 +118,20 @@
     /* AFLP FLEET 14 : le BM ou l'ABM qui a déposé le permis peut le vérifier (trace « auto-validation » côté serveur). */
     function peutVerifier(p) { return peut('permis_verifier') && p && p.statut === 'EN_VERIFICATION' && p.titulaire_id !== S.profil.user_id; }
 
-    /* -- Espace « Conducteurs » ------------------------------------------------ */
-    async function vue() {
+    /* -- Espace « Permis de conduire » (route #/conducteurs[/<uid>]) ----------- */
+    async function vue(ouvrirUid) {
       var r = await Promise.all([I.beneficiaires(), lire('moto_v_permis', function (q) { return q.order('depose_at', { ascending: false }); }),
         rpc('moto_permis_alertes').catch(function () { return []; })]);
       var benef = r[0] || [], permis = r[1], alertes = r[2] || [];
       var attente = permis.filter(function (p) { return p.statut === 'EN_VERIFICATION'; });
-      I.vue().innerHTML = '<div class="mm-entete"><div><h1>Conducteurs et permis</h1><p>Le permis suit le conducteur. Remise et transfert sont refusés par le serveur sans permis contrôlé conforme et en cours de validité.</p></div></div>' +
+      var autres = benef.filter(function (x) { return x.user_id !== S.profil.user_id; });
+      var monBloc = peut('mon_permis') ? await blocMonPermis() : '';
+      I.vue().innerHTML = '<div class="mm-entete"><div><h1>Permis de conduire</h1><p>Le permis suit le conducteur. Remise et transfert sont refusés par le serveur sans permis enregistré et en cours de validité.</p></div></div>' +
+        (peut('permis_enregistrer') && autres.length ? '<section class="mm-bloc mm-permis-rapide"><h2>Enregistrer le permis d\'un conducteur</h2><div class="mm-grille-form">' +
+          champ({ n: 'pm_qui', l: 'Conducteur', t: 'select', large: true, o: autres.map(function (x) { var p = principal(permis, x.user_id); return [x.user_id, x.nom + ' · ' + fonction(x) + (p ? ' · ' + (LIB[p.statut] || p.statut) : ' · aucun permis')]; }) }) +
+          '</div><div class="mm-actions"><button type="button" class="mm-btn mm-primaire" data-action="pm_rapide">Scanner son permis</button></div>' +
+          (monBloc ? '<p class="mm-note">Pour votre propre permis : bloc « Mon permis de conduire » ci-dessous.</p>' : '') + '</section>' : '') +
+        monBloc +
         (alertes.length ? '<section class="mm-bloc mm-alerte-bloc"><h2>À traiter : conducteurs affectés</h2>' + tableau(['Moto', 'Conducteur', 'Situation', 'Expiration'], alertes.map(function (a) {
           return [esc(a.moto_code), esc(a.beneficiaire_nom || ND), b(a.statut_validite, a.statut_validite === 'EXPIRE_BIENTOT' ? 'Expire dans ' + a.jours_restants + ' j' : a.statut_validite === 'EXPIRE' ? 'Expiré depuis ' + (-a.jours_restants) + ' j' : null), esc(a.date_expiration ? C.dateFr(a.date_expiration) : ND)];
         }), '') + '<p class="mm-note">Un conducteur sans permis valide ne doit pas circuler : faites renouveler le permis ou retirez l\'affectation.</p></section>' : '') +
@@ -131,7 +139,8 @@
           return [esc(p.nom_titulaire), esc(p.numero_permis), esc((p.categories || []).join(', ')), esc((p.depose_par_nom || ND) + ' · ' + C.dateFr(p.depose_at)),
             action('pm_scan', 'Scan', { chemin: p.document_path }) + (peutVerifier(p) ? ' ' + action('pm_verifier', 'Vérifier', { id: p.id }, 'mm-primaire') : '')];
         }), '') + '</section>' : '') +
-        '<section class="mm-bloc"><h2>Conducteurs (' + benef.length + ')</h2>' + tableau(['Conducteur', 'Fonction', 'Permis', 'Catégories', 'Validité', ''], benef.map(function (x) {
+        '<section class="mm-bloc"><h2>Conducteurs (' + benef.length + ')</h2>' +
+        (benef.length > 5 ? '<div class="mm-champ mm-large"><label for="pmFiltre">Rechercher un conducteur</label><input id="pmFiltre" type="search" data-pm-filtre autocomplete="off" placeholder="Nom, fonction, cluster, n° de permis"></div>' : '') + tableau(['Conducteur', 'Fonction', 'Permis', 'Catégories', 'Validité', ''], benef.map(function (x) {
           var p = principal(permis, x.user_id), att = enAttente(permis, x.user_id);
           return [esc(x.nom), esc(fonction(x) + (x.cluster_code ? ' · ' + x.cluster_code : '')), esc(p ? p.numero_permis : ND), esc(p ? (p.categories || []).join(', ') : ND), validite(p),
             (p ? action('pm_scan', 'Scan', { chemin: p.document_path }) + ' ' : '') +
@@ -144,12 +153,28 @@
       I.vue().onclick = function (e) {
         var x = e.target.closest('[data-action]'); if (!x) return;
         if (x.dataset.action === 'pm_scan') I.ouvrirFichier(x.dataset.chemin);
+        if (x.dataset.action === 'pm_rapide') {
+          var sel = I.$('select[name="pm_qui"]', I.vue()), qui = sel && benef.filter(function (y) { return y.user_id === sel.value; })[0];
+          if (!qui) { I.toast('Choisissez d\'abord le conducteur.', 'warn'); if (sel) sel.focus(); return; }
+          enregistrer(qui.user_id, qui.nom, function () { vue(); });
+        }
         if (x.dataset.action === 'pm_enregistrer') enregistrer(x.dataset.uid, x.dataset.nom, vue);
         if (x.dataset.action === 'pm_verifier') verifier(permis.filter(function (p) { return p.id === x.dataset.id; })[0], vue, permis);
         if (x.dataset.action === 'pm_annuler') annuler(permis.filter(function (p) { return p.id === x.dataset.id; })[0], vue);
         if (x.dataset.action === 'pm_lever') lever(permis.filter(function (p) { return p.id === x.dataset.id; })[0], vue);
         if (x.dataset.action === 'pm_retirer') retirer(permis.filter(function (p) { return p.id === x.dataset.id; })[0], vue);
       };
+      if (monBloc) brancherMonPermis(I.vue(), function () { vue(); });
+      var filtre = I.$('[data-pm-filtre]', I.vue());
+      if (filtre) filtre.addEventListener('input', function () {
+        var t = filtre.value.trim().toLowerCase();
+        $$('tbody tr', filtre.closest('section')).forEach(function (tr) { tr.hidden = !!t && tr.textContent.toLowerCase().indexOf(t) < 0; });
+      });
+      if (ouvrirUid && peut('permis_enregistrer')) {
+        var cible = autres.filter(function (y) { return y.user_id === ouvrirUid; })[0];
+        if (cible && !enAttente(permis, cible.user_id)) enregistrer(cible.user_id, cible.nom, function () { location.hash = '#/conducteurs'; });
+        else if (cible) { var s2 = I.$('select[name="pm_qui"]', I.vue()); if (s2) s2.value = cible.user_id; I.toast('Un permis de ' + cible.nom + ' attend déjà sa vérification.', 'info'); }
+      }
     }
 
     /* -- Bloc « Mon permis » (accueil du conducteur) ---------------------------- */
@@ -185,8 +210,9 @@
         return '<p class="mm-bandeau mm-ok">Permis du bénéficiaire enregistré (n° ' + esc(e.numero_permis) + ', catégories ' + esc((e.categories || []).join(', ')) +
           ') : la remise est acceptée. Il reste à vérifier sur l\'original dans l\'espace Conducteurs, sans bloquer la remise.</p>';
       }
-      if (e) return '<p class="mm-bandeau mm-ko">Permis enregistré mais pas encore vérifié : la vérification est exigée avant la remise (espace Conducteurs → Vérifier).</p>';
-      return '<p class="mm-bandeau mm-ko">Aucun permis enregistré pour ce bénéficiaire : la remise sera refusée. Scannez son permis dans l\'espace Conducteurs.</p>';
+      var lien = peut('permis_enregistrer') ? ' <a class="mm-lien" href="#/conducteurs/' + esc(uid) + '">Enregistrer son permis maintenant</a>' : '';
+      if (e) return '<p class="mm-bandeau mm-ko">Permis enregistré mais pas encore vérifié : la vérification est exigée avant la remise (espace Permis de conduire → Vérifier).</p>';
+      return '<p class="mm-bandeau mm-ko">Aucun permis enregistré pour ce bénéficiaire : la remise sera refusée.' + lien + '</p>';
     }
 
     return { vue: vue, blocMonPermis: blocMonPermis, brancherMonPermis: brancherMonPermis, infoRemise: infoRemise, enregistrer: enregistrer };
