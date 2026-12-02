@@ -2,15 +2,15 @@
  "format": 2,
  "app_id": "ci.anagroci.fieldbuying",
  "channel": "stable",
- "sequence": 1795559069,
- "web_version": "2026.11.24-2224.7c810c4",
- "git_commit": "7c810c483f8fbd746ec35e07b54ebec70795a966",
- "bundle_label": "7c810c4",
- "published_at": "2026-11-24T22:25:10.852Z",
- "created_at": "2026-11-24T22:25:10.852Z",
+ "sequence": 1796213125,
+ "web_version": "2026.12.02-1205.5b85ee6",
+ "git_commit": "5b85ee6e96d06954f31f4fa1db4c67a13cc1d7aa",
+ "bundle_label": "5b85ee6",
+ "published_at": "2026-12-02T12:08:23.256Z",
+ "created_at": "2026-12-02T12:08:23.256Z",
  "status": "published",
  "update_policy": "recommended",
- "release_notes": "Réseau (itel) : carte sous l'en-tête, marge sous la pastille de version (PR #386)",
+ "release_notes": "AFLP FLEET : modifier affectations et documents de moto, rubrique Permis de conduire (PR #389)",
  "rollback_of": null,
  "min_native_version_code": 3,
  "native": {
@@ -214,12 +214,12 @@
    "size": 601
   },
   "moto/index.html": {
-   "sha256": "72eeb5f2d021ecc5efe02df469ef4e210b7346824ecb67da3e35f6db41c302e0",
-   "size": 3928
+   "sha256": "360ba4540583d0d2dd84b6a824d68bbcfccbafeec29f34d3473f62a7d24bba25",
+   "size": 3915
   },
   "moto/moto-app.js": {
-   "sha256": "b1b6fa49f46df6f2a2e833a043d6824f0129a3e4bfb5fa5bc26b0b61c4ac58f2",
-   "size": 212655
+   "sha256": "2e800fd0407cb206c9336f24825cf979bd8540d22e17951b50846d311cabb7bc",
+   "size": 222668
   },
   "moto/moto-carburant-previsionnel.js": {
    "sha256": "f27fcc7f3a0cde6b616b96269077101eebf3fddaa027b7b78cb177cadc2c838e",
@@ -254,8 +254,8 @@
    "size": 13714
   },
   "moto/moto-permis.js": {
-   "sha256": "680df7059070fbdcc56e6cf3424c3933b1a5cd9392dca9d18a8c676a9e7ff104",
-   "size": 20178
+   "sha256": "740506a7716112462c7902f3bcdb8fd2b8a0f6964a0044a7e8e7dccc0dc09c7c",
+   "size": 22807
   },
   "moto/moto-scan.js": {
    "sha256": "322c8568e7a2050bbbef9234c758d0f7d75e4f99fd7f3b336b73463c5bad1a36",
