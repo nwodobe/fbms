@@ -36,6 +36,7 @@
   function messageErreur(e) {
     var m = (e && (e.message || e.error_description || e.details)) || String(e || 'Erreur');
     if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Réseau indisponible. Réessayez dès que la connexion revient.';
+    if (/Could not find the function|PGRST202|schema cache/i.test(m)) return 'Cette modification n\'est pas encore activée sur le serveur : la mise à jour de la base (édition des affectations et documents) doit être appliquée par l\'administrateur.';
     return m;
   }
   async function rpc(nom, args) {
@@ -274,13 +275,14 @@
     { r: 'motos', l: 'Mes motos', ic: 'M' }, { r: 'operations', l: 'Opérations', ic: 'O' },
     { r: 'coordination', l: 'Coordination', ic: 'C', droit: 'coordination' },
     { r: 'maintenance', l: 'Maintenance', ic: 'E', droit: 'maintenance_voir' },
-    { r: 'conducteurs', l: 'Conducteurs', ic: 'D', droit: 'permis_voir' },
+    { r: 'conducteurs', l: 'Permis de conduire', ic: 'D', droit: 'permis_voir' },
+    { r: 'monpermis', l: 'Mon permis', ic: 'D', droit: 'mon_permis', sauf: 'permis_voir' },
     { r: 'missions', l: 'Missions', ic: 'K', droit: 'missions' },
     { r: 'pilotage', l: 'Pilotage', ic: 'P', droit: 'pilotage' }, { r: 'formation', l: 'Formation', ic: 'F' },
     { r: 'admin', l: 'Administration', ic: 'A', droit: 'admin' }
   ];
   function coquille() {
-    $('#motoNav').innerHTML = ESPACES.filter(function (e) { return !e.droit || peut(e.droit); }).map(function (e) {
+    $('#motoNav').innerHTML = ESPACES.filter(function (e) { return (!e.droit || peut(e.droit)) && !(e.sauf && peut(e.sauf)); }).map(function (e) {
       return '<a href="#/' + e.r + '" data-route="' + e.r + '"><span class="mm-nav-ic" aria-hidden="true">' + e.ic + '</span><span>' + esc(e.l) + '</span></a>';
     }).join('');
     $('#motoQui').textContent = (S.profil.nom || '') + ' · ' + (S.profil.role || '');
@@ -300,7 +302,8 @@
       else if (r.espace === 'operations') await vueOperations();
       else if (r.espace === 'coordination' && peut('coordination')) await vueCoordination();
       else if (r.espace === 'maintenance' && peut('maintenance_voir') && MNT) await MNT.vue(r.id);
-      else if (r.espace === 'conducteurs' && peut('permis_voir') && PERMIS) await PERMIS.vue();
+      else if (r.espace === 'conducteurs' && peut('permis_voir') && PERMIS) await PERMIS.vue(r.id);
+      else if (r.espace === 'monpermis' && peut('mon_permis') && PERMIS) await vueMonPermis();
       else if (r.espace === 'missions' && peut('missions') && MISSION) await MISSION.vue();
       else if (r.espace === 'pilotage' && peut('pilotage')) await vuePilotage();
       else if (r.espace === 'formation') await vueFormation(r.id);
@@ -322,7 +325,8 @@
     var immos = await Promise.all(liste.map(function (m) { return OFF.immobilisationLocale(m.id); }));
     var titre = S.classe === 'UNITE' ? 'Ma moto' : 'Parc AFLP FLEET';
     vue().innerHTML = '<div class="mm-entete"><div><h1>' + titre + '</h1><p>' + (S.classe === 'UNITE' ? 'Passeport numérique de la moto qui vous est remise.' : liste.length + ' moto(s) dans votre périmètre.') + '</p></div>' +
-      (peut('inventaire') ? '<a class="mm-btn mm-primaire" href="#/admin">Ajouter ou administrer</a>' : (peut('inventaire_logistique') ? '<a class="mm-btn mm-primaire" href="#/coordination">Enregistrer une moto</a>' : '')) + '</div>' + bandeauHorsLigne() + bandeauCarburantAccueil() +
+      (peut('inventaire') ? '<a class="mm-btn mm-primaire" href="#/admin">Ajouter ou administrer</a>' : (peut('inventaire_logistique') ? '<a class="mm-btn mm-primaire" href="#/coordination">Enregistrer une moto</a>' : '')) +
+      (peut('permis_enregistrer') ? ' <a class="mm-btn mm-secondaire" href="#/conducteurs">Enregistrer un permis de conduire</a>' : '') + '</div>' + bandeauHorsLigne() + bandeauCarburantAccueil() +
       (liste.length ? '<div class="mm-grille-motos" id="mmGrille">' + liste.map(function (m, i) { return carteMoto(m, immos[i]); }).join('') + '</div>'
         : '<div class="mm-vide"><b>Aucune moto à afficher.</b><p>' + (S.classe === 'UNITE' ? 'Aucune moto ne vous a encore été remise. La remise officielle se fait au bureau ANAGROCI de Bouaké.' : 'Aucune moto enregistrée dans votre périmètre.') + '</p></div>');
     chargerPhotos(vue());
@@ -336,6 +340,12 @@
       var html = await PERMIS.blocMonPermis();
       if (html) { var e = document.createElement('div'); e.innerHTML = html; var ent = $('.mm-entete', vue()); ent.parentNode.insertBefore(e.firstChild, ent.nextSibling); PERMIS.brancherMonPermis(vue(), vueMotos); }
     }
+  }
+  async function vueMonPermis() {
+    var html = await PERMIS.blocMonPermis();
+    vue().innerHTML = '<div class="mm-entete"><div><h1>Mon permis de conduire</h1><p>Le permis vous suit d\'une moto à l\'autre. Il est obligatoire pour recevoir une moto, puis contrôlé sur l\'original par l\'ABM ou le Branch Manager.</p></div></div>' +
+      (html || '<div class="mm-vide">Permis indisponible hors connexion.</div>');
+    PERMIS.brancherMonPermis(vue(), vueMonPermis);
   }
   function carteMoto(m, immoLocale) {
     var circule = m.autorisee_a_circuler && !immoLocale;
@@ -513,18 +523,46 @@
   async function ongletDocuments(m) {
     var docs = await lireTable('moto_documents', function (q) { return q.eq('moto_id', m.id).order('depose_at', { ascending: false }); });
     var bouton = (peut('documents') || peut('documents_zone')) ? '<div class="mm-actions">' + action('document', 'Déposer un document', { id: m.id }, 'mm-primaire') + '</div>' : '';
-    return bouton + tableau(['Type', 'Référence', 'Expiration', 'Statut', 'Déposé le', 'Fichier', 'Action'], docs.map(function (d) {
+    var modifiable = peut('documents') || peut('documents_logistique');
+    S.docsMoto = docs;
+    return bouton + (modifiable && docs.length ? '<p class="mm-note">Une erreur de type, de numéro, de date ou de fichier ? Touchez <b>Modifier</b> sur la ligne : l\'ancienne valeur reste au journal.</p>' : '') +
+      tableau(['Type', 'Référence', 'Expiration', 'Statut', 'Déposé le', 'Fichier', 'Action'], docs.map(function (d) {
       return [esc(C.libelle(d.type_document)), esc(d.numero_reference || '—'), esc(C.dateFr(d.date_expiration)), badge(d.statut) + (d.motif_verification ? '<small class="mm-aide">' + esc(d.motif_verification) + '</small>' : ''),
         esc(C.dateFr(d.depose_at)), d.storage_path ? action('voir_fichier', 'Ouvrir', { chemin: d.storage_path }) : '—',
         // Migration 11 : le BM ou l'ABM peut valider lui-même un document qu'il a déposé (tracé « auto-validation »).
-        (peut('verifier_documents') && d.statut === 'EN_VERIFICATION') ? action('verifier_document', d.depose_par === S.profil.user_id ? 'Valider' : 'Vérifier', { doc: d.id, auto: d.depose_par === S.profil.user_id ? '1' : '' }, 'mm-primaire') :
-          (d.statut === 'EN_VERIFICATION' ? '<small class="mm-aide">À valider par le Branch Manager ou l\'ABM</small>' : '')];
+        ((peut('verifier_documents') && d.statut === 'EN_VERIFICATION') ? action('verifier_document', d.depose_par === S.profil.user_id ? 'Valider' : 'Vérifier', { doc: d.id, auto: d.depose_par === S.profil.user_id ? '1' : '' }, 'mm-primaire') :
+          (d.statut === 'EN_VERIFICATION' ? '<small class="mm-aide">À valider par le Branch Manager ou l\'ABM</small>' : '')) +
+        (modifiable && d.statut !== 'REMPLACE' && d.type_document !== 'PERMIS' ? ' ' + action('modifier_document', 'Modifier', { doc: d.id }) : '')];
     }), 'Aucun document. Les cartes grises, plaques et assurances sont annoncées par le fournisseur : rien n\'est saisi avant réception réelle.');
   }
   async function ongletAffectations(m) {
-    var a = await lireTable('moto_affectations', function (q) { return q.eq('moto_id', m.id).order('created_at', { ascending: false }); });
-    return tableau(['Type', 'Statut', 'Cluster', 'Début', 'Fin', 'Compteur', 'Permis vérifié', 'Équipements'], a.map(function (x) {
-      return [esc(C.libelle(x.type_affectation)), badge(x.statut), esc(x.cluster_code), esc(C.dateFr(x.date_debut)), esc(C.dateFr(x.date_fin)), esc(C.km(x.compteur_km)),
+    var r = await Promise.all([lireTable('moto_affectations', function (q) { return q.eq('moto_id', m.id).order('created_at', { ascending: false }); }),
+      (peut('preaffecter') || peut('transferer') || peut('permis_voir')) ? beneficiaires().catch(function () { return []; }) : Promise.resolve([])]);
+    var a = r[0], noms = {};
+    (r[1] || []).forEach(function (x) { noms[x.user_id] = x.nom; });
+    var active = a.filter(function (x) { return x.statut === 'ACTIVE'; })[0] || null;
+    S.affectationActive = active;
+    var nomBenef = function (x) { return noms[x.beneficiaire_id] || (active && x.id === active.id && m.beneficiaire_nom) || C.ND; };
+    var boutons = [];
+    if (peut('preaffecter') && m.statut_affectation === 'NON_AFFECTEE' && m.situation_parc !== 'PREVUE') boutons.push(action('preaffecter', 'Préaffecter', { id: m.id }, 'mm-primaire'));
+    if (peut('preaffecter') && active && active.type_affectation === 'PREAFFECTATION') boutons.push(action('changer_beneficiaire', 'Changer le bénéficiaire', { id: m.id }, 'mm-primaire'));
+    if (peut('transferer') && ['REMISE', 'TRANSFEREE'].indexOf(m.statut_affectation) >= 0) boutons.push(action('transferer', 'Transférer à un autre conducteur', { id: m.id }, 'mm-primaire'));
+    if (peut('preaffecter') && active) boutons.push(action('corriger_affectation', 'Corriger l\'affectation', { id: m.id }));
+    if (peut('transferer') && m.statut_affectation !== 'NON_AFFECTEE') boutons.push(action('retirer', 'Retirer l\'affectation', { id: m.id }, 'mm-danger'));
+    var permisInfo = '';
+    if (active && PERMIS && peut('permis_voir')) {
+      permisInfo = await PERMIS.infoRemise(active.beneficiaire_id);
+      if (peut('permis_enregistrer')) permisInfo += '<p><a class="mm-btn mm-secondaire mm-petit" href="#/conducteurs/' + esc(active.beneficiaire_id) + '">Permis de ' + esc(nomBenef(active)) + '</a></p>';
+    }
+    var tete = '<section class="mm-bloc"><h2>Affectation en cours</h2>' +
+      (active ? '<dl class="mm-mini"><div><dt>' + (active.type_affectation === 'PREAFFECTATION' ? 'Bénéficiaire prévu' : 'Conducteur') + '</dt><dd>' + esc(nomBenef(active)) + '</dd></div>' +
+        '<div><dt>Type</dt><dd>' + esc(C.libelle(active.type_affectation)) + '</dd></div><div><dt>Cluster</dt><dd>' + esc(active.cluster_code || C.ND) + '</dd></div>' +
+        '<div><dt>Depuis le</dt><dd>' + esc(C.dateFr(active.date_debut)) + '</dd></div></dl>' + permisInfo
+        : '<p class="mm-vide">Moto non affectée.</p>') +
+      (boutons.length ? '<div class="mm-actions">' + boutons.join(' ') + '</div>' : '') +
+      (peut('preaffecter') ? '<p class="mm-note">Préaffectée : « Changer le bénéficiaire » corrige une erreur de personne. Déjà remise : le changement de conducteur passe par « Transférer » (compteur, équipements, permis). Le compteur se corrige dans l\'onglet Kilométrage.</p>' : '') + '</section>';
+    return tete + '<h3>Historique</h3>' + tableau(['Bénéficiaire', 'Type', 'Statut', 'Cluster', 'Début', 'Fin', 'Compteur', 'Permis vérifié', 'Équipements'], a.map(function (x) {
+      return [esc(nomBenef(x)), esc(C.libelle(x.type_affectation)), badge(x.statut), esc(x.cluster_code), esc(C.dateFr(x.date_debut)), esc(C.dateFr(x.date_fin)), esc(C.km(x.compteur_km)),
         x.permis_verifie ? 'Oui (' + esc(x.permis_categorie) + ', ' + esc(x.permis_verifie_par_nom) + ')' : 'Non',
         esc(Object.keys(x.equipements || {}).filter(function (k) { return x.equipements[k]; }).join(', ') || '—')];
     }), 'Aucune affectation.');
@@ -666,7 +704,7 @@
     },
     identite: function (d, m) {
       var identiteRequise = m.origine !== 'EN_EXPLOITATION' && m.situation_parc !== 'PREVUE';
-      modale('Modifier la fiche · ' + m.code, '<p class="mm-note">Complétez uniquement les informations connues. Les documents se déposent dans l\'onglet Documents ; le changement de responsable se traite dans les actions d\'affectation.</p><div class="mm-grille-form">' + [
+      modale('Modifier la fiche · ' + m.code, '<p class="mm-note">Complétez uniquement les informations connues. Les documents se déposent dans l\'onglet Documents ; le changement de responsable se traite dans l\'onglet Affectations.</p><div class="mm-grille-form">' + [
         { n: 'marque', l: 'Marque', v: m.marque, req: identiteRequise || !!m.marque, aide: !identiteRequise && !m.marque ? 'Facultatif tant que la marque est inconnue.' : '' },
         { n: 'modele', l: 'Modèle', v: m.modele, req: identiteRequise || !!m.modele, aide: !identiteRequise && !m.modele ? 'Facultatif tant que le modèle est inconnu.' : '' },
         { n: 'annee', l: 'Année', t: 'nombre', pas: 1, v: m.annee },
@@ -681,13 +719,62 @@
       modale('Déposer un document', '<div class="mm-grille-form">' + champ({ n: 'type_document', l: 'Type', t: 'select', req: true, o: types.map(function (t) { return [t, C.libelle(t)]; }) }) +
         champ({ n: 'numero_reference', l: 'Numéro / référence' }) + champ({ n: 'date_emission', l: 'Date d\'émission', t: 'date' }) + champ({ n: 'date_expiration', l: 'Date d\'expiration', t: 'date', aide: 'Assurance : obligatoire pour l\'alerte d\'expiration.' }) +
         champ({ n: 'fichier', l: 'Document numérisé', t: 'scan', req: true, aide: 'Recto et verso dans un seul PDF. Saisissez les champs ci-dessus en lisant le document : rien n\'est rempli automatiquement.' }) + '</div>' +
-        '<p class="mm-note">Le procès-verbal de remise est signé sur papier puis numérisé ici. Le document est ensuite validé par le Branch Manager ou l\'ABM (il peut s\'agir de vous). Le permis de conduire se rattache désormais au conducteur : espace « Conducteurs ».</p>',
+        '<p class="mm-note">Le procès-verbal de remise est signé sur papier puis numérisé ici. Le document est ensuite validé par le Branch Manager ou l\'ABM (il peut s\'agir de vous). Le permis de conduire se rattache au conducteur : espace « Permis de conduire ».</p>',
       async function (v) {
         var cat = { RAPPORT_MECANICIEN: 'controle', FACTURE: 'maintenance', PHOTO: 'photo' }[v.type_document] || 'document';
         var f = await deposer(m.id, cat, v.fichier);
         return rpc('moto_document_enregistrer', { p: { moto_id: m.id, type_document: v.type_document, numero_reference: v.numero_reference, date_emission: v.date_emission, date_expiration: v.date_expiration, storage_path: f.chemin, nom_fichier: f.nom } })
           .then(apres(m.id, 'documents')).then(function () { return 'Document déposé : en attente de vérification.'; });
       }, 'Déposer');
+    },
+    modifier_document: function (d, m) {
+      var doc = (S.docsMoto || []).filter(function (x) { return x.id === d.doc; })[0]; if (!doc) return;
+      var types = ['CARTE_GRISE', 'PLAQUE', 'ASSURANCE', 'PV_REMISE', 'RAPPORT_MECANICIEN', 'FACTURE', 'PHOTO', 'JUSTIFICATIF', 'AUTRE'];
+      var verifie = doc.statut === 'CONFORME' || doc.statut === 'NON_CONFORME';
+      var valideur = peut('verifier_documents');
+      modale('Modifier le document · ' + C.libelle(doc.type_document),
+        (verifie ? '<p class="mm-bandeau ' + (valideur ? 'mm-info' : 'mm-warn') + '">' + (valideur
+          ? 'Document déjà vérifié : votre correction le revalide à votre nom, avec le motif. Comparez d\'abord avec l\'original.'
+          : 'Document déjà vérifié : après modification il repasse « En vérification » et devra être revalidé par le Branch Manager ou l\'ABM.') + '</p>' : '') +
+        '<div class="mm-grille-form">' + champ({ n: 'type_document', l: 'Type', t: 'select', req: true, vide: false, v: doc.type_document, o: types.map(function (t) { return [t, C.libelle(t)]; }) }) +
+        champ({ n: 'numero_reference', l: 'Numéro / référence', v: doc.numero_reference }) +
+        champ({ n: 'date_emission', l: 'Date d\'émission', t: 'date', v: doc.date_emission }) +
+        champ({ n: 'date_expiration', l: 'Date d\'expiration', t: 'date', v: doc.date_expiration }) +
+        champ({ n: 'fichier', l: 'Remplacer le fichier (facultatif)', t: 'scan', aide: 'Laissez vide pour garder le fichier actuel.' }) +
+        champ({ n: 'motif', l: 'Motif de la modification', t: 'textarea', req: true, min: 5, aide: 'Ex. : c\'était la carte grise, classée par erreur en « Autre ».' }) + '</div>',
+      async function (v) {
+        var p = { type_document: v.type_document, numero_reference: v.numero_reference || '', date_emission: v.date_emission || '', date_expiration: v.date_expiration || '' };
+        if (v.fichier) {
+          var cat = { RAPPORT_MECANICIEN: 'controle', FACTURE: 'maintenance', PHOTO: 'photo' }[v.type_document] || 'document';
+          var f = await deposer(m.id, cat, v.fichier); p.storage_path = f.chemin; p.nom_fichier = f.nom;
+        }
+        return rpc('moto_document_modifier', { p_document: doc.id, p: p, p_motif: v.motif }).then(function (r) { apres(m.id, 'documents')(); return r && r.note; });
+      }, 'Enregistrer la modification');
+    },
+    changer_beneficiaire: async function (d, m) {
+      var b = await beneficiaires(), act = S.affectationActive;
+      modale('Changer le bénéficiaire · ' + m.code, '<p class="mm-note">La préaffectation actuelle est annulée (elle reste au journal) et la moto est préaffectée au nouveau bénéficiaire, en une seule opération.</p>' +
+        champ({ n: 'beneficiaire', l: 'Nouveau bénéficiaire', t: 'select', req: true, o: b.filter(function (x) { return !act || x.user_id !== act.beneficiaire_id; }).map(function (x) { return [x.user_id, x.nom + ' · ' + x.role + (x.cluster_code ? ' · ' + x.cluster_code : '')]; }) }) +
+        '<div data-info-permis></div>' + champ({ n: 'motif', l: 'Motif (10 caractères minimum)', t: 'textarea', req: true, min: 10 }),
+      function (v) { return rpc('moto_affectation_modifier', { p_moto: m.id, p: { beneficiaire_id: v.beneficiaire }, p_motif: v.motif }).then(function (r) { apres(m.id, 'affectations')(); return r && r.note; }); }, 'Changer le bénéficiaire');
+      var dlg = $$('dialog.mm-modale').pop(), sel = dlg && $('select[name="beneficiaire"]', dlg);
+      if (sel && PERMIS && peut('permis_voir')) sel.addEventListener('change', async function () { $('[data-info-permis]', dlg).innerHTML = await PERMIS.infoRemise(sel.value || null); });
+    },
+    corriger_affectation: async function (d, m) {
+      var act = S.affectationActive; if (!act) return;
+      var clusters = await lireTable('aflp_clusters', function (q) { return q.order('code'); }).catch(function () { return []; });
+      var eq = (S.params.equipements_obligatoires && S.params.equipements_obligatoires.valeur_json) || Object.keys(act.equipements || {});
+      var oc = clusters.length ? clusters.map(function (c) { return [c.code, c.code + (c.label ? ' · ' + c.label : '')]; }) : [[act.cluster_code, act.cluster_code]];
+      modale('Corriger l\'affectation · ' + m.code, '<p class="mm-note">Pour une erreur de saisie sur l\'affectation en cours. Le compteur se corrige dans l\'onglet Kilométrage ; un changement de conducteur passe par « Transférer ».</p><div class="mm-grille-form">' +
+        champ({ n: 'cluster_code', l: 'Cluster', t: 'select', req: true, v: act.cluster_code, o: oc }) +
+        champ({ n: 'date_debut', l: 'Date de début', t: 'date', req: true, v: act.date_debut, max: aujourdhui() }) + '</div>' +
+        (eq.length ? '<fieldset class="mm-champ mm-large"><legend>Équipements remis</legend>' + eq.map(function (k) { return '<label class="mm-case"><input type="checkbox" name="eq_' + esc(k) + '"' + ((act.equipements || {})[k] ? ' checked' : '') + '> ' + esc(String(k).replace(/_/g, ' ').toLowerCase()) + '</label>'; }).join('') + '</fieldset>' : '') +
+        champ({ n: 'motif', l: 'Motif (10 caractères minimum)', t: 'textarea', req: true, min: 10 }),
+      function (v) {
+        var p = { cluster_code: v.cluster_code, date_debut: v.date_debut };
+        if (eq.length) { var e = {}; eq.forEach(function (k) { e[k] = !!v['eq_' + k]; }); p.equipements = e; }
+        return rpc('moto_affectation_modifier', { p_moto: m.id, p: p, p_motif: v.motif }).then(function (r) { apres(m.id, 'affectations')(); return r && r.note; });
+      }, 'Enregistrer la correction');
     },
     verifier_document: function (d, m) {
       modale(d.auto ? 'Valider votre document' : 'Vérifier le document', (d.auto ? '<p class="mm-note">Vous avez déposé ce document : la validation sera tracée comme « auto-validation ». Comparez le fichier à l\'original avant de valider.</p>' : '') + champ({ n: 'statut', l: 'Décision', t: 'select', req: true, o: [['CONFORME', 'Conforme'], ['NON_CONFORME', 'Non conforme']] }) + champ({ n: 'motif', l: 'Motif (obligatoire si non conforme)', t: 'textarea' }),
@@ -933,7 +1020,7 @@
     },
     retirer: function (d, m) {
       modale('Retirer l\'affectation de ' + m.code, '<p class="mm-bandeau mm-warn">La moto redevient non affectée et perd son autorisation de circulation.</p>' + champ({ n: 'motif', l: 'Motif (10 caractères minimum)', t: 'textarea', req: true, min: 10 }),
-        function (v) { return rpc('moto_retirer', { p_moto: m.id, p_motif: v.motif }).then(apres(m.id)); }, 'Retirer');
+        function (v) { return rpc('moto_retirer', { p_moto: m.id, p_motif: v.motif }).then(apres(m.id, routeActive().onglet || undefined)); }, 'Retirer');
     },
     corriger_compteur: function (d, m) {
       var src = { MISSION: 'départ ou arrivée de mission', CONTROLE: 'contrôle avant départ', CARBURANT: 'achat de carburant', RELEVE: 'relevé simple', REMISE: 'remise de la moto' }[d.source] || C.libelle(d.source);
