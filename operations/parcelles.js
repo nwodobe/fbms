@@ -1235,7 +1235,10 @@ function valider(gid) {
   peindre(tete('Vérifier un contour', '') + '<div class="ops-empty">Chargement…</div>');
   return lire('plot_map_geometries_v', '*', function (r) { return r.eq('id', gid); }).then(function (l) {
     var g = l[0]; if (!g) throw new Error('Contour introuvable ou hors de votre zone.');
-    return Promise.all([g, parcelle(g.plot_id), lire('farmer_plot_anomalies', '*', function (r) { return r.eq('geometry_id', gid); }), parametres()]);
+    var autorisation = classe() === 'BM' && String(g.created_by) === moiId()
+      ? rpc('plot_map_peut_valider_son_trace', {}).catch(function () { return false; })
+      : Promise.resolve(false);
+    return Promise.all([g, parcelle(g.plot_id), lire('farmer_plot_anomalies', '*', function (r) { return r.eq('geometry_id', gid); }), parametres(), autorisation]);
   }).then(function (r) {
     var g = r[0], x = r[1] || {}, anos = r[2], ouvertes = anos.filter(function (a) { return a.statut === 'OUVERTE'; }), bloq = ouvertes.filter(function (a) { return a.bloquante; });
     var ecart = C.ecartDeclare(g.area_m2, x.declared_area, x.area_unit), monTrace = String(g.created_by) === moiId();
@@ -1254,11 +1257,11 @@ function valider(gid) {
             : '<small>' + esc(a.classification || '') + ' : ' + esc(a.justification || '') + '</small>') + '</div>';
       }).join('') + '</section>' : '') +
       (!peutValiderContours() ? avis('info', 'La décision revient au Branch Manager ou à son suppléant désigné.') :
-      (monTrace && classe() !== 'BM') ? '<section class="card pc-decision"><div class="card-head"><div><h2>Décision</h2></div></div>' + avis('info', 'Vous avez tracé ce contour : il est validé par l\'autre validateur (Branch Manager ou suppléant).') + '</section>' :
+      (monTrace && r[4] !== true) ? '<section class="card pc-decision"><div class="card-head"><div><h2>Décision</h2></div></div>' + avis('info', 'Vous avez tracé ce contour : il est validé par l\'autre validateur (Branch Manager ou suppléant).') + '</section>' :
       '<section class="card pc-decision"><div class="card-head"><div><h2>Décision</h2></div></div>' +
       (bloq.length ? avis('alerte', 'Validation impossible tant que les anomalies bloquantes ne sont pas classées.') : '') +
       '<label class="pc-champ"><span>Commentaire (obligatoire pour une correction)</span><textarea id="pcComment" rows="3" maxlength="500"></textarea></label>' +
-      '<div class="pc-actions">' + bouton('Valider le contour', 'decider', '', (bloq.length ? ' disabled' : '') + ' data-v="VALIDER"') + bouton('Demander une correction', 'decider', 'secondary', ' data-v="A_CORRIGER"') + '</div>' +
+      '<div class="pc-actions">' + bouton('Valider le contour', 'decider', '', (bloq.length ? ' disabled' : '') + ' data-v="VALIDER"') + (monTrace ? '' : bouton('Demander une correction', 'decider', 'secondary', ' data-v="A_CORRIGER"')) + '</div>' +
       '<p class="pc-note">Valider confirme le contour pour le suivi AFLP : ce n\'est pas une certification topographique.</p></section>') +
       '</div><div id="pcCarteVal" class="pc-carte pc-carte-mini" aria-label="Carte du contour et des parcelles voisines"></div></div>';
     peindre(h);
