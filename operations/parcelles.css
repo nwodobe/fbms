@@ -181,3 +181,10 @@ a.btn.pc-cmd-principal{display:inline-flex;align-items:center;justify-content:ce
   .pc-gabarit{font-size:12px;padding:4px 8px}
   .pc-barre .pc-cmd-grille .btn{min-height:44px}
 }
+/* Mapping des champs sans réseau (11/12/2026) : contours à valider, préparation de mission */
+.pc-a-valider{margin:0 0 14px}.pc-a-valider .pc-avis{margin-bottom:8px}.pc-a-valider .btn{min-height:44px}
+.pc-mission-villages{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 12px}
+.pc-mission-villages .pc-case{align-items:center}.pc-mission-villages small{color:#58675F}
+.pc-controle{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14px;line-height:1.4}
+.pc-controle li{padding:8px 10px;border-radius:8px;border:1px solid #E0E8E2;background:#fff}
+.pc-controle li.ok{border-color:#B6DC8E;background:#F1F9EF}.pc-controle li.ko{border-color:#E7B7B0;background:#FBEAE7;color:#7A2418}.pc-controle li.info{background:#FAFCFA}
