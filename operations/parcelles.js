@@ -1254,7 +1254,7 @@ function valider(gid) {
             : '<small>' + esc(a.classification || '') + ' : ' + esc(a.justification || '') + '</small>') + '</div>';
       }).join('') + '</section>' : '') +
       (!peutValiderContours() ? avis('info', 'La décision revient au Branch Manager ou à son suppléant désigné.') :
-      monTrace ? '<section class="card pc-decision"><div class="card-head"><div><h2>Décision</h2></div></div>' + avis('info', 'Vous avez tracé ce contour : il est validé par l\'autre validateur (Branch Manager ou suppléant).') + '</section>' :
+      (monTrace && classe() !== 'BM') ? '<section class="card pc-decision"><div class="card-head"><div><h2>Décision</h2></div></div>' + avis('info', 'Vous avez tracé ce contour : il est validé par l\'autre validateur (Branch Manager ou suppléant).') + '</section>' :
       '<section class="card pc-decision"><div class="card-head"><div><h2>Décision</h2></div></div>' +
       (bloq.length ? avis('alerte', 'Validation impossible tant que les anomalies bloquantes ne sont pas classées.') : '') +
       '<label class="pc-champ"><span>Commentaire (obligatoire pour une correction)</span><textarea id="pcComment" rows="3" maxlength="500"></textarea></label>' +
