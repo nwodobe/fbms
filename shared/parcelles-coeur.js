@@ -169,6 +169,31 @@
     garde.forEach(function (x) { var w = 1 / (x.precision * x.precision); sw += w; sl += x.lat * w; sg += x.lng * w; });
     return { lat: arrondi(sl / sw), lng: arrondi(sg / sw), precision: Math.max.apply(null, garde.map(function (x) { return x.precision; })), lectures: garde.length, total: l.length };
   }
+  /* Lot 2 « Mapping sans réseau » (décision du 11/12/2026 : sommets à 3–5 m). Un sommet est la moyenne de
+     nombreuses lectures prises immobile (10 à 30 lectures en 20 à 60 s). Seules les lectures dont la précision
+     annoncée est au plus la cible (5 m par défaut) sont gardées ; le sommet est REFUSÉ s'il en reste moins que
+     le minimum. Position = moyenne simple des lectures gardées. Précision retenue = la plus grande de : la moins
+     bonne lecture gardée, et la dispersion mesurée des lectures autour de la moyenne (écart quadratique moyen).
+     Aucune division par racine de N : la précision n'est jamais embellie. */
+  function distanceM(a, b) {
+    var y = (a.lat - b.lat) * 110540, x = (a.lng - b.lng) * 111320 * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180);
+    return Math.sqrt(x * x + y * y);
+  }
+  function moyenneSommet(lectures, cible, minimum) {
+    var l = (lectures || []).filter(function (x) { return x && isFinite(x.lat) && isFinite(x.lng) && x.precision > 0; });
+    var c = Number(cible) > 0 ? Number(cible) : 5, mini = Number(minimum) > 0 ? Math.round(Number(minimum)) : 5;
+    var garde = l.filter(function (x) { return x.precision <= c; });
+    var meilleure = l.length ? Math.min.apply(null, l.map(function (x) { return x.precision; })) : null;
+    var base = { cible_m: c, minimum: mini, lectures: garde.length, total: l.length, meilleure_m: meilleure == null ? null : Math.round(meilleure * 10) / 10 };
+    if (garde.length < mini) { base.ok = false; base.motif = 'LECTURES'; return base; }
+    var lat = 0, lng = 0; garde.forEach(function (x) { lat += x.lat; lng += x.lng; }); lat /= garde.length; lng /= garde.length;
+    var m = { lat: lat, lng: lng }, q = 0; garde.forEach(function (x) { var d = distanceM(x, m); q += d * d; });
+    var dispersion = Math.sqrt(q / garde.length), pire = Math.max.apply(null, garde.map(function (x) { return x.precision; }));
+    base.lat = arrondi(lat); base.lng = arrondi(lng); base.dispersion_m = Math.round(dispersion * 10) / 10;
+    base.precision = Math.round(Math.max(pire, dispersion) * 10) / 10;
+    base.ok = base.precision <= c; if (!base.ok) base.motif = 'DISPERSION';
+    return base;
+  }
   function statsPrecision(valeurs) {
     var v = (valeurs || []).filter(function (x) { return x > 0; }).sort(function (a, b) { return a - b; });
     if (!v.length) return null;
@@ -180,7 +205,7 @@
     RECU: 'Reçu par le serveur', CONFLIT: 'Conflit à résoudre', REJETE: 'Refusé par le serveur'
   };
   var STATUTS = {
-    NON_LOCALISEE: 'Cartographie à compléter', LOCALISEE: 'Point GPS capturé · contour à tracer', SOUMIS: 'Soumis au Chef de Zone',
+    NON_LOCALISEE: 'Cartographie à compléter', LOCALISEE: 'Point GPS capturé · contour à tracer', SOUMIS: 'Soumis pour validation',
     A_CORRIGER: 'À corriger', VALIDE: 'Validé', REMPLACE: 'Remplacé', ARCHIVE: 'Archivé'
   };
   /* Fiabilité de la mesure, en trois niveaux (le calcul de l'aire peut être exact alors que le tracé est faux). */
@@ -236,7 +261,7 @@
   }
   return {
     nettoyer: nettoyer, geojson: geojson, mesurer: mesurer, distance: distance, gabarit: gabarit, centroide: centroide, deplacer: deplacer, echelle: echelle, estGabarit: estGabarit, COTE_GABARIT_M: COTE_GABARIT_M, metaImagerie: metaImagerie, croisements: croisements, verifier: verifier,
-    hectares: hectares, metres: metres, ecartDeclare: ecartDeclare, combinerLectures: combinerLectures, statsPrecision: statsPrecision,
+    hectares: hectares, metres: metres, ecartDeclare: ecartDeclare, combinerLectures: combinerLectures, moyenneSommet: moyenneSommet, statsPrecision: statsPrecision,
     ETATS: ETATS, STATUTS: STATUTS, CONFIANCE: CONFIANCE, SOURCES: SOURCES, METHODES: METHODES, SUPERFICIES: SUPERFICIES,
     uuid: uuid, operation: operation, soumission: soumission, sommetsDepuisGeoJSON: sommetsDepuisGeoJSON, sommetsDepuisKML: sommetsDepuisKML, csv: csv
   };

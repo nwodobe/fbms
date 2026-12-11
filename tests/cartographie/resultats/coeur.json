@@ -1,6 +1,6 @@
 {
- "total": 42,
- "reussis": 42,
+ "total": 47,
+ "reussis": 47,
  "echoues": 0,
  "tests": [
   {
@@ -252,6 +252,36 @@
   {
    "id": "JS-42",
    "libelle": "Soumission : date et source de l'image transmises avec le contour",
+   "resultat": "RÉUSSI",
+   "detail": ""
+  },
+  {
+   "id": "JS-43",
+   "libelle": "Sommet moyenné : 20 lectures à 3 m, dispersion faible → accepté, précision ≤ 5 m",
+   "resultat": "RÉUSSI",
+   "detail": "{\"cible_m\":5,\"minimum\":5,\"lectures\":20,\"total\":20,\"meilleure_m\":3,\"lat\":7.7,\"lng\":-5.03000023,\"dispersion_m\":0.5,\"precision\":3,\"ok\":true}"
+  },
+  {
+   "id": "JS-44",
+   "libelle": "Sommet moyenné : lectures > 5 m écartées, le reste suffit → accepté avec le bon décompte",
+   "resultat": "RÉUSSI",
+   "detail": "{\"cible_m\":5,\"minimum\":5,\"lectures\":10,\"total\":20,\"meilleure_m\":4,\"lat\":7.7,\"lng\":-5.03000045,\"dispersion_m\":0.5,\"precision\":4,\"ok\":true}"
+  },
+  {
+   "id": "JS-45",
+   "libelle": "Sommet moyenné : moins de 5 lectures ≤ 5 m → refusé (LECTURES), rien n'est inventé",
+   "resultat": "RÉUSSI",
+   "detail": "{\"cible_m\":5,\"minimum\":5,\"lectures\":3,\"total\":20,\"meilleure_m\":4,\"ok\":false,\"motif\":\"LECTURES\"}"
+  },
+  {
+   "id": "JS-46",
+   "libelle": "Sommet moyenné : lectures annoncées à 3 m mais dispersées sur 20 m → refusé (DISPERSION)",
+   "resultat": "RÉUSSI",
+   "detail": "{\"cible_m\":5,\"minimum\":5,\"lectures\":20,\"total\":20,\"meilleure_m\":3,\"lat\":7.7,\"lng\":-5.03000906,\"dispersion_m\":21.4,\"precision\":21.4,\"ok\":false,\"motif\":\"DISPERSION\"}"
+  },
+  {
+   "id": "JS-47",
+   "libelle": "Sommet moyenné : aucune lecture → refusé sans erreur",
    "resultat": "RÉUSSI",
    "detail": ""
   }

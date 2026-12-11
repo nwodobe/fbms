@@ -82,6 +82,14 @@ t('JS-40', 'Imagerie : réponse vide, erreur ou absente → null', () => C.metaI
 t('JS-41', 'Imagerie : entre plusieurs couches, celle qui porte une date est retenue', () => C.metaImagerie({ results: [{ attributes: { SRC_DATE: 99999, NICE_DESC: 'sans date' } }, { attributes: { SRC_DATE: 20240301, SRC_RES: 0.3, NICE_DESC: 'avec date' } }] }).date === '2024-03-01');
 t('JS-42', 'Soumission : date et source de l\'image transmises avec le contour', () => { const s = C.soumission('p', { methode: 'SATELLITE', confiance: 'VISIBLES', fond: 'Esri World Imagery', date_image: '2023-02-14' }, C.verifier(RECT), 'dev'); return s.imagery_date === '2023-02-14' && s.imagery_source === 'Esri World Imagery'; });
 
+// Lot 2 « Mapping des champs sans réseau » : sommet moyenné, refusé au-delà du seuil (coordonnées fictives).
+function lectures(n, prec, jitter) { const o = []; for (let i = 0; i < n; i++) { const [lng, lat] = pt((i % 3 - 1) * jitter, ((i * 7) % 5 - 2) * jitter / 2); o.push({ lat, lng, precision: prec(i) }); } return o; }
+t('JS-43', 'Sommet moyenné : 20 lectures à 3 m, dispersion faible → accepté, précision ≤ 5 m', () => { const m = C.moyenneSommet(lectures(20, () => 3, 0.5), 5, 5); return { ok: m.ok && m.lectures === 20 && m.precision <= 5 && m.precision >= 3, detail: JSON.stringify(m) }; });
+t('JS-44', 'Sommet moyenné : lectures > 5 m écartées, le reste suffit → accepté avec le bon décompte', () => { const m = C.moyenneSommet(lectures(20, i => i % 2 ? 12 : 4, 0.5), 5, 5); return { ok: m.ok && m.lectures === 10 && m.total === 20, detail: JSON.stringify(m) }; });
+t('JS-45', 'Sommet moyenné : moins de 5 lectures ≤ 5 m → refusé (LECTURES), rien n\'est inventé', () => { const m = C.moyenneSommet(lectures(20, i => i < 3 ? 4 : 9, 0.5), 5, 5); return { ok: !m.ok && m.motif === 'LECTURES', detail: JSON.stringify(m) }; });
+t('JS-46', 'Sommet moyenné : lectures annoncées à 3 m mais dispersées sur 20 m → refusé (DISPERSION)', () => { const m = C.moyenneSommet(lectures(20, () => 3, 20), 5, 5); return { ok: !m.ok && m.motif === 'DISPERSION' && m.precision > 5, detail: JSON.stringify(m) }; });
+t('JS-47', 'Sommet moyenné : aucune lecture → refusé sans erreur', () => { const m = C.moyenneSommet([], 5, 5); return !m.ok; });
+
 const ok = R.filter(r => r.resultat === 'RÉUSSI').length;
 fs.mkdirSync(path.join(__dirname, 'resultats'), { recursive: true });
 fs.writeFileSync(path.join(__dirname, 'resultats', 'coeur.json'), JSON.stringify({ total: R.length, reussis: ok, echoues: R.length - ok, tests: R }, null, 1));

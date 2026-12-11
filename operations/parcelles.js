@@ -3,7 +3,7 @@
    Rubrique de l'espace Réseau (E1) ; pilotage dans l'espace E5.
      · terrain (Unit Head, Assistant Unit Head) : choisir un producteur et sa parcelle,
        localiser le champ (point GPS), tracer le contour sur l'image ou au GPS, envoyer ;
-     · validation (Chef de Zone de la zone ; Branch Manager en exception justifiée) ;
+     · validation (Branch Manager, ou son suppléant Assistant Branch Manager désigné ; circuit du 11/12/2026) ;
      · pilotage (Branch Manager, Assistant BM, Chef de Zone limité à sa zone).
    Règles d'écran :
      · « Enregistré sur ce téléphone » ≠ « Reçu par le serveur » (reçu = réponse serveur) ;
@@ -14,7 +14,7 @@
    Parcours intégré (21/11/2026) : accord GPS du producteur → capture de la position → carte avec un carré
      P1-P4 déjà posé autour du point → ajustement au doigt → superficie → enregistrement.
    Routes : #parcelles · /p/<plot> · /parcours/<plot> · /tracer/<plot>/<sat|gps|import> ·
-            /ajouter/<producteur> · /validation · /valider/<contour> · /pilotage · /journal · /cartes-hors-ligne
+            /ajouter/<producteur> · /validation · /valider/<contour> · /pilotage · /journal · /cartes-hors-ligne · /mission
    Écritures : uniquement par la file locale (plot_map_sync_batch) ou par les RPC de décision. */
 (function (global) {
 'use strict';
@@ -75,7 +75,14 @@ function profil() { return (global.ANAGROCI_AUTH && global.ANAGROCI_AUTH.profile
 function classe() { return { 'Branch Manager': 'BM', 'Branch Manager / Head of Programme': 'BM', 'Assistant Branch Manager': 'ABM', 'Zonal Head': 'ZH', 'Unit Head': 'UH', 'Assistant Unit Head': 'AUH' }[profil().role] || null; }
 function peutSaisir() { return ['BM', 'UH', 'AUH'].indexOf(classe()) >= 0; }
 function peutValider() { return ['BM', 'ZH'].indexOf(classe()) >= 0; }
-function peutPreverifier() { return classe() === 'UH'; }   // Chef d'Unité : pré-vérifie le travail de ses assistants, ne décide pas
+/* Circuit de validation des contours du 11/12/2026 : plus de pré-vérification (Chef d'Unité) ni de décision du
+   Chef de Zone. Tout contour soumis va directement au Branch Manager ; un Assistant Branch Manager désigné
+   nommément comme suppléant (paramètre « validation ») a exactement les mêmes droits. Le serveur applique la
+   même règle (plot_map_peut_valider_contour). peutValider() reste utilisé pour la revue des repères RA. */
+function peutPreverifier() { return false; }
+function suppleants() { return (((etat.params || {}).validation || {}).suppleants || []).map(String); }
+function moiId() { var p = profil(); return String(p.user_id || p.id || L.compte() || ''); }
+function peutValiderContours() { var c = classe(); return c === 'BM' || (c === 'ABM' && suppleants().indexOf(moiId()) >= 0); }
 function peutPiloter() { return ['BM', 'ABM', 'ZH'].indexOf(classe()) >= 0; }
 
 /* ------------------------------------------------------------------ données */
@@ -148,10 +155,13 @@ function accueil() {
     var bandeau = !a.localisation && !a.contours ? avis('info', '<b>Fonction en préparation.</b> La localisation et le tracé ne sont pas encore activés par le Branch Manager. Vous pouvez consulter les parcelles.')
       : !a.contours ? avis('info', 'La localisation des champs est ouverte. Le tracé des contours n\'est pas encore activé.')
       : avis('info', 'Tracé des contours ouvert en pilote pour : <b>' + esc((a.clusters_pilotes || []).join(', ') || 'aucun cluster') + '</b>.');
-    var tuiles = [['NON_LOCALISEE', 'Cartographie à compléter', c.NON_LOCALISEE], ['brouillons', 'Brouillons sur ce téléphone', Object.keys(parBr).length], ['A_CORRIGER', 'À corriger', c.A_CORRIGER], ['SOUMIS', 'Soumises au Chef de Zone', c.SOUMIS], ['VALIDE', 'Validées', c.VALIDE]];
+    var tuiles = [['NON_LOCALISEE', 'Cartographie à compléter', c.NON_LOCALISEE], ['brouillons', 'Brouillons sur ce téléphone', Object.keys(parBr).length], ['A_CORRIGER', 'À corriger', c.A_CORRIGER], ['SOUMIS', 'Soumises pour validation', c.SOUMIS], ['VALIDE', 'Validées', c.VALIDE]];
     var h = tete('Parcelles & cartographie', 'Localiser les champs, tracer leurs contours, suivre leur validation.',
-      lien('Cartes hors ligne', 'parcelles/cartes-hors-ligne', 'secondary') + (peutValider() ? lien('À valider', 'parcelles/validation', 'secondary') : peutPreverifier() ? lien('À pré-vérifier', 'parcelles/validation', 'secondary') : '') + (peutPiloter() ? lien('Carte des parcelles', 'parcelles/pilotage', 'secondary') : '')) +
-      (etat.message ? avis('ok', esc(etat.message)) : '') + bandeau + sync +
+      (peutSaisir() ? lien('Préparer ma mission', 'parcelles/mission', 'pc-cmd-principal') : '') +
+      lien('Cartes hors ligne', 'parcelles/cartes-hors-ligne', 'secondary') + (peutValiderContours() ? lien('À valider' + (c.SOUMIS ? ' (' + c.SOUMIS + ')' : ''), 'parcelles/validation', 'secondary') : '') + (peutPiloter() ? lien('Carte des parcelles', 'parcelles/pilotage', 'secondary') : '')) +
+      (etat.message ? avis('ok', esc(etat.message)) : '') +
+      (peutValiderContours() && c.SOUMIS ? '<div class="pc-a-valider">' + avis('alerte', '<b>' + c.SOUMIS + ' contour(s) attendent votre validation.</b> ' + (classe() === 'ABM' ? 'Vous êtes suppléant du Branch Manager.' : 'Un contour que vous avez tracé vous-même est validé par votre suppléant.')) + '<div class="pc-actions">' + lien('Ouvrir la liste à valider', 'parcelles/validation', 'pc-cmd-principal') + '</div></div>' : '') +
+      bandeau + sync +
       (etat.listeHorsLigne ? avis('info', 'Hors ligne : liste enregistrée sur ce téléphone' + (etat.listeLe ? ' le ' + heureFr(etat.listeLe) : '') + '.') : '') +
       '<div class="pc-tuiles">' + tuiles.map(function (t) {
         return '<button type="button" class="pc-tuile' + (etat.filtre === t[0] ? ' actif' : '') + '" data-pc="filtre" data-v="' + t[0] + '"><b>' + t[2] + '</b><span>' + esc(t[1]) + '</span></button>';
@@ -194,7 +204,7 @@ function fiche(id) {
       peindre(tete(ajout.payload.local_name || 'Nouvelle parcelle', 'Parcelle créée sur ce téléphone') + avis('info', badgeEtat(ajout.etat) + ' Elle apparaîtra dans la liste après réception par le serveur.' + (ajout.message ? '<br>' + esc(ajout.message) : '')) + lien('Retour aux parcelles', 'parcelles', 'secondary'));
       return;
     }
-    var st = statutParcelle(x), consent = x.consentement_gps === true, active = (versions || []).filter(function (v) { return ['SOUMIS', 'A_CORRIGER', 'VALIDE'].indexOf(v.status) >= 0; })[0];
+    var st = statutParcelle(x), consent = x.consentement_gps === true, consentSaisie = consent || accordLocalValide(accordDansFile(ops)), active = (versions || []).filter(function (v) { return ['SOUMIS', 'A_CORRIGER', 'VALIDE'].indexOf(v.status) >= 0; })[0];
     var geomDoc = (versions || []).filter(function (v) { return v.status === 'VALIDE' && v.geojson; })[0]
       || (versions || []).filter(function (v) { return ['SOUMIS','A_CORRIGER'].indexOf(v.status) >= 0 && v.geojson; })[0] || null;
     var preparationDoc = geomDoc && (preparations || []).filter(function(v){return v.geometry_id === geomDoc.id;})[0];
@@ -214,7 +224,7 @@ function fiche(id) {
       if (actif('localisation', x.cluster_code)) {
         var nbBr = br && br.sommets && !br.gabarit ? br.sommets.length : 0;
         actions += lien(nbBr ? 'Reprendre le tracé (' + nbBr + ' points)' : x.latitude != null ? 'Poursuivre la cartographie' : 'Cartographier ce champ', 'parcelles/parcours/' + id, 'pc-cmd-principal');
-        if (consent && actif('contours', x.cluster_code)) actions += '<details class="pc-plus"><summary>Autres méthodes</summary><div class="pc-actions">' + lien('Mesurer en marchant (GPS)', 'parcelles/tracer/' + id + '/gps', 'secondary') + lien('Importer un fichier', 'parcelles/tracer/' + id + '/import', 'secondary') + '</div></details>';
+        if (consentSaisie && actif('contours', x.cluster_code)) actions += '<details class="pc-plus"><summary>Autres méthodes</summary><div class="pc-actions">' + lien('Mesurer en marchant (GPS)', 'parcelles/tracer/' + id + '/gps', 'secondary') + lien('Importer un fichier', 'parcelles/tracer/' + id + '/import', 'secondary') + '</div></details>';
       } else actions += '<p class="pc-note">Cartographie non activée pour le cluster ' + esc(x.cluster_code || '—') + '.</p>';
       if (actif('contours', x.cluster_code)) actions += lien('Ajouter une parcelle à ce producteur', 'parcelles/ajouter/' + encodeURIComponent(x.producteur_id) + '/' + id, 'secondary');
     }
@@ -305,7 +315,7 @@ function fiche(id) {
     var supers = '<div class="pc-superficies">' +
       '<div><span>Superficie déclarée par le producteur</span><b>' + esc(decl) + '</b></div>' +
       '<div><span>' + esc(active && active.method === 'GPS_POINTS' ? 'Superficie mesurée par GPS (en cours)' : 'Superficie cartographique estimée (en cours)') + '</span><b>' + (active ? ha(active.area_m2) : '—') + '</b>' + (active ? '<small>' + esc(C.STATUTS[active.status]) + ' · v' + active.version_no + '</small>' : '') + '</div>' +
-      '<div><span>Superficie validée par le Chef de Zone</span><b>' + (x.mapped_area_ha != null ? haDirect(x.mapped_area_ha) : '—') + '</b>' + (x.mapped_area_method ? '<small>' + esc(C.SUPERFICIES[x.mapped_area_method] || x.mapped_area_method) + '</small>' : '') + '</div>' +
+      '<div><span>Superficie validée</span><b>' + (x.mapped_area_ha != null ? haDirect(x.mapped_area_ha) : '—') + '</b>' + (x.mapped_area_method ? '<small>' + esc(C.SUPERFICIES[x.mapped_area_method] || x.mapped_area_method) + '</small>' : '') + '</div>' +
       '<div><span>Superficie productive en anacardiers</span><b>non vérifiée</b><small>Le contour ne mesure pas la surface plantée.</small></div></div>' +
       '<p class="pc-note">Superficie cartographique : estimation pour le suivi AFLP, <b>pas un bornage ni une limite cadastrale</b>.</p>';
     var point = x.latitude != null ? '<div class="pc-point"><b>Point GPS de référence</b><span class="mono">' + Number(x.latitude).toFixed(6) + ' ; ' + Number(x.longitude).toFixed(6) + '</span><small>Précision ' + (x.gps_accuracy_m != null ? Math.round(x.gps_accuracy_m) + ' m' : 'inconnue') + ' · ' + heureFr(x.gps_captured_at) + (x.gps_status === 'GPS_VERIFIED' ? ' · vérifié par la supervision' : '') + '</small><small>Un point localise le champ ; il ne mesure pas sa superficie.</small></div>'
@@ -442,7 +452,8 @@ function lecturesGps(maxMs, maxLectures, rappel) {
     function terminer() { if (fini) return; fini = true; clearTimeout(t); try { navigator.geolocation.clearWatch(gpsVeille); } catch (e) {} gpsVeille = null; ok(l); }
     gpsVeille = navigator.geolocation.watchPosition(function (p) {
       l.push({ lat: p.coords.latitude, lng: p.coords.longitude, precision: p.coords.accuracy, le: new Date(p.timestamp || Date.now()).toISOString() });
-      if (rappel) rappel(l); if (l.length >= maxLectures) terminer();
+      if (rappel && rappel(l) === true) return terminer();   // le rappel peut arrêter la lecture (sommet moyenné atteint)
+      if (l.length >= maxLectures) terminer();
     }, function (e) {
       if (fini) return; fini = true; clearTimeout(t); try { navigator.geolocation.clearWatch(gpsVeille); } catch (x) {}
       ko(new Error(e.code === 1 ? 'Localisation refusée : autorisez la localisation pour FBMS dans les réglages du téléphone.' : e.code === 2 ? 'Position introuvable : activez le GPS et placez-vous à découvert.' : 'Le GPS ne répond pas : réessayez à découvert.'));
@@ -471,8 +482,30 @@ function avecPointLocal(x, pl) {
   y.latitude = pl.latitude; y.longitude = pl.longitude; y.gps_accuracy_m = pl.precision_m; y.gps_captured_at = pl.capture_le; y._pointLocal = true;
   return y;
 }
-/* Dernière décision GPS du producteur. « confirme » = lue sur le serveur à l'instant. */
+/* Lot 1 « Mapping sans réseau » (décision du Branch Manager du 11/12/2026). Sans réseau, l'accord du producteur
+   ne peut pas être lu sur le serveur. L'agent coche « Accord recueilli » (accord recueilli en amont : ni photo ni
+   signature) et continue. Le téléphone met dans la file une opération ACCORD_GPS, AVANT la position, avec la date,
+   l'heure, le compte de l'agent et sa position. Le serveur la revérifie au retour du réseau et l'ajoute au registre
+   farmer_consents ; il la refuse si le producteur avait refusé ou retiré son accord, et la position avec elle. */
+function accordLocal(plotId) {
+  return L.file.pourParcelle(plotId).then(function (ops) { return accordDansFile(ops); }).catch(function () { return null; });
+}
+function accordDansFile(ops) {
+  return (ops || []).filter(function (o) { return o.type === 'ACCORD_GPS'; })
+    .sort(function (a, b) { return String(a.created_at_client || '').localeCompare(String(b.created_at_client || '')); }).pop() || null;
+}
+function accordLocalValide(a) { return !!a && a.etat !== 'REJETE' && a.etat !== 'CONFLIT'; }
+/* Dernière décision GPS du producteur. « confirme » = lue sur le serveur à l'instant. Une case « Accord recueilli »
+   en attente sur ce téléphone vaut accord provisoire, sauf si le serveur montre déjà un refus ou un retrait. */
 function etatAccord(x) {
+  return Promise.all([etatAccordServeur(x), accordLocal(x.plot_id)]).then(function (r) {
+    var acc = r[0], a = r[1];
+    if (!a || (acc.confirme && acc.etat !== 'AUCUN')) return acc;
+    if (a.etat === 'REJETE' || a.etat === 'CONFLIT') return acc.etat === 'ACCORDE' ? acc : { etat: acc.confirme ? acc.etat : 'INCONNU', confirme: acc.confirme, motif: 'case-refusee', message: a.message, ligne: acc.ligne };
+    return { etat: 'ACCORDE', confirme: false, local: a, motif: acc.motif, ligne: null };
+  });
+}
+function etatAccordServeur(x) {
   function depuisListe(motif) { return { etat: x.consentement_gps === true ? 'ACCORDE' : 'INCONNU', confirme: false, motif: motif, ligne: null }; }
   if (!enLigne()) return Promise.resolve(depuisListe('hors-ligne'));
   return client().then(function (c) {
@@ -501,6 +534,31 @@ function formulaireAccord(retraitPossible) {
     '<div id="pcAccordMsg"></div><div class="pc-actions">' + bouton('Enregistrer la décision', 'accord-enregistrer', 'pc-cmd-principal', ' disabled') + '</div>' +
     '<p class="pc-note">La décision est datée, rattachée à votre compte et conservée dans l\'historique du producteur. Elle peut être changée à tout moment par une nouvelle décision.</p></section>';
 }
+function formulaireAccordHorsLigne() {
+  return '<section class="card pc-accord" id="pcAccordHorsLigne"><p class="pc-accord-texte">« ' + esc(TEXTE_ACCORD_GPS) + ' »</p>' +
+    '<p class="pc-note">Pas de réseau : l\'accord du producteur ne peut pas être lu sur le serveur. S\'il a donné son accord, cochez la case et continuez.</p>' +
+    '<label class="pc-case pc-case-accord"><input type="checkbox" id="pcAccordRecueilli"> <b>Accord recueilli</b></label>' +
+    '<div id="pcAccordMsg"></div><div class="pc-actions">' + bouton('Continuer', 'accord-hors-ligne', 'pc-cmd-principal', ' disabled') + '</div>' +
+    '<p class="pc-note">Le téléphone enregistre la date, l\'heure, votre compte et votre position. Le serveur vérifie l\'accord au retour du réseau : il refuse la case si le producteur avait refusé ou retiré son accord.</p></section>';
+}
+function enregistrerAccordHorsLigne(b) {
+  var p = ed && ed.parcours, msg = document.getElementById('pcAccordMsg'); if (!p) return;
+  function dire(t) { if (msg) msg.innerHTML = avis('erreur', esc(t)); }
+  if (!(document.getElementById('pcAccordRecueilli') || {}).checked) return dire('Cochez « Accord recueilli » pour continuer.');
+  var moi = L.compte(); if (!moi || moi === 'inconnu') return dire('Session agent non disponible sur ce téléphone. Reconnectez-vous avec du réseau.');
+  var id = p.plot_id, le = new Date().toISOString();
+  b.disabled = true; if (msg) msg.innerHTML = '<p class="pc-note">Enregistrement… lecture rapide de votre position.</p>';
+  return lecturesGps(8000, 3).catch(function () { return []; }).then(function (l) {
+    var g = C.combinerLectures(l || []);
+    var payload = { plot_id: id, producteur_id: p.x.producteur_id, accord_recueilli: true, recueilli_le: le, text_version: VERSION_TEXTE_GPS,
+      latitude: g ? g.lat : null, longitude: g ? g.lng : null, precision_m: g ? Math.round(g.precision * 100) / 100 : null };
+    return L.file.ajouter(C.operation('ACCORD_GPS', payload, L.appareil()), 'Accord GPS recueilli (case cochée)');
+  }).then(function () {
+    if (enLigne()) synchroniser(true).catch(function () { return null; });
+    etat.message = 'Accord recueilli enregistré sur ce téléphone. Capturez maintenant la position.';
+    return parcours(id);
+  }).catch(function (e) { b.disabled = false; dire(e && e.message ? e.message : 'Enregistrement impossible sur ce téléphone.'); });
+}
 function parcours(id) {
   peindre(tete('Cartographier le champ', '') + '<div class="ops-empty">Chargement…</div>');
   return Promise.all([parametres(), parcelle(id), pointLocal(id), L.brouillon.lire(id)]).then(function (r) {
@@ -518,7 +576,7 @@ function parcours(id) {
       var etapes = '<ol class="pc-etapes"><li class="' + (acc.etat === 'ACCORDE' ? 'fait' : 'actif') + '">Accord</li><li class="' + (acc.etat !== 'ACCORDE' ? '' : x.latitude != null ? 'fait' : 'actif') + '">Position</li><li class="' + (acc.etat === 'ACCORDE' && x.latitude != null ? 'actif' : '') + '">Carte</li></ol>';
       var h = entete + (etat.message ? avis('ok', esc(etat.message)) : '') + etapes; etat.message = null;
       if (acc.etat === 'ACCORDE') {
-        h += '<p class="pc-accord-ok">✓ Consentement GPS accordé' + (acc.confirme ? '' : ' <small>(dernière liste reçue du serveur' + (etat.listeLe ? ' le ' + esc(heureFr(etat.listeLe)) : '') + ' ; revérifié à la synchronisation)</small>') + '</p>';
+        h += acc.local ? '<p class="pc-accord-ok">✓ Accord recueilli (case cochée le ' + esc(heureFr(acc.local.payload && acc.local.payload.recueilli_le)) + ') <small>' + (acc.local.etat === 'RECU' ? 'reçu par le serveur' : 'enregistré sur ce téléphone, vérifié par le serveur au retour du réseau') + '</small></p>' : '<p class="pc-accord-ok">✓ Consentement GPS accordé' + (acc.confirme ? '' : ' <small>(dernière liste reçue du serveur' + (etat.listeLe ? ' le ' + esc(heureFr(etat.listeLe)) : '') + ' ; revérifié à la synchronisation)</small>') + '</p>';
         if (x.latitude != null) {
           var carteOk = actif('contours', x.cluster_code), nb = br && br.sommets && !br.gabarit ? br.sommets.length : 0;
           h += '<div class="pc-point"><b>Point GPS capturé</b><span class="mono">' + Number(x.latitude).toFixed(6) + ' ; ' + Number(x.longitude).toFixed(6) + '</span><small>Précision ' + (x.gps_accuracy_m != null ? Math.round(x.gps_accuracy_m) + ' m' : 'inconnue') + ' · ' + esc(heureFr(x.gps_captured_at)) + (x._pointLocal ? ' · enregistré sur ce téléphone, en attente du serveur' : '') + '</small></div>' +
@@ -533,7 +591,9 @@ function parcours(id) {
         }
         h += '<details class="pc-plus"><summary>Le producteur change d\'avis</summary>' + (enLigne() ? formulaireAccord(true) : avis('info', 'Connexion nécessaire pour enregistrer une nouvelle décision du producteur.')) + '</details>';
       } else if (acc.etat === 'INCONNU') {
-        h += avis('alerte', '<b>Accord GPS du producteur à vérifier.</b> Sans connexion, aucune décision ne peut être enregistrée ni présumée : la position ne sera pas capturée. La parcelle reste enregistrée avec le statut « Cartographie à compléter » ; revenez avec du réseau.');
+        h += acc.motif === 'case-refusee'
+          ? avis('erreur', '<b>Le serveur a refusé la case « Accord recueilli ».</b> ' + esc(acc.message || '') + ' La position n\'est pas capturée. Revenez avec du réseau pour enregistrer la décision du producteur.')
+          : formulaireAccordHorsLigne();
       } else {
         if (acc.etat !== 'AUCUN') h += avis('alerte', '<b>Consentement GPS ' + (acc.etat === 'RETIRE' ? 'retiré' : 'refusé') + (acc.ligne && acc.ligne.consent_at ? ' le ' + esc(heureFr(acc.ligne.consent_at)) : '') + '.</b> La localisation et la carte de ce champ sont bloquées. La parcelle reste enregistrée. Une nouvelle décision ne s\'enregistre que si le producteur la donne lui-même.');
         h += acc.etat === 'AUCUN' ? formulaireAccord(false) : '<details class="pc-plus"><summary>Enregistrer une nouvelle décision du producteur</summary>' + formulaireAccord(false) + '</details>';
@@ -547,7 +607,10 @@ function majAccord() {
   var m = (document.getElementById('pcAccordMethode') || {}).value, a = (document.getElementById('pcAccordAtteste') || {}).checked;
   b.disabled = !(p.choix && m && a);
 }
-document.addEventListener('change', function (ev) { if (ev.target && (ev.target.id === 'pcAccordMethode' || ev.target.id === 'pcAccordAtteste')) majAccord(); });
+document.addEventListener('change', function (ev) {
+  if (ev.target && (ev.target.id === 'pcAccordMethode' || ev.target.id === 'pcAccordAtteste')) majAccord();
+  if (ev.target && ev.target.id === 'pcAccordRecueilli') { var b = document.querySelector('[data-pc="accord-hors-ligne"]'); if (b) b.disabled = !ev.target.checked; }
+});
 function enregistrerAccord(b) {
   var p = ed && ed.parcours, msg = document.getElementById('pcAccordMsg'); if (!p) return;
   var methode = (document.getElementById('pcAccordMethode') || {}).value, atteste = (document.getElementById('pcAccordAtteste') || {}).checked, note = ((document.getElementById('pcAccordNote') || {}).value || '').trim();
@@ -703,11 +766,11 @@ function tracer(id, mode) {
   peindre(tete('Tracé du contour', '') + '<div class="ops-empty">Préparation…</div>');
   return Promise.all([parametres(), parcelle(id), L.brouillon.lire(id),
     enLigne() ? lire('plot_map_geometries_v', 'id,status,version_no,geojson', function (r) { return r.eq('plot_id', id).in('status', ['SOUMIS', 'A_CORRIGER', 'VALIDE']).order('version_no', { ascending: false }).limit(1); }).catch(function () { return []; }) : Promise.resolve([]),
-    pointLocal(id)
+    pointLocal(id), accordLocal(id)
   ]).then(function (r) {
     var x = r[1]; if (!x) return aller('parcelles/p/' + id);
     if (!actif('contours', x.cluster_code) || !peutSaisir()) return aller('parcelles/p/' + id);
-    if (!x.consentement_gps) return aller('parcelles/parcours/' + id);   // jamais de carte GPS sans accord actif
+    if (!x.consentement_gps && !accordLocalValide(r[5])) return aller('parcelles/parcours/' + id);   // jamais de carte GPS sans accord (serveur ou case « Accord recueilli » en attente)
     x = avecPointLocal(x, r[4]);
     ed = nouvelEtatEditeur(x, mode, r[2], r[3][0]);
     var titre = mode === 'gps' ? 'Mesurer en marchant (GPS)' : mode === 'import' ? 'Importer un contour' : 'Carte du champ';
@@ -924,7 +987,7 @@ function peindrePanneau() {
   h += '<label class="pc-champ"><span>Observation (facultatif)</span><input id="pcNote" type="text" maxlength="300" value="' + esc(ed.notes || '') + '"></label>';
   h += '<p class="pc-sauve" id="pcSauve">' + (ed.sauveLe ? C.ETATS.LOCAL + ' · ' + heureFr(ed.sauveLe) : 'Brouillon enregistré automatiquement à chaque modification') + '</p>';
   h += '<div class="pc-actions pc-actions-fin">' + bouton('Enregistrer', 'envoyer', 'pc-cmd-principal', pret ? '' : ' disabled') + '</div>';
-  h += '<p class="pc-note">' + (gab ? 'Pour enregistrer : ajustez d\'abord les points du gabarit.' : v.ok && !pret ? 'Pour enregistrer : indiquez la fiabilité des limites et confirmez l\'identité de la parcelle.' : 'Le contour enregistré est transmis au Chef de Zone pour validation. Sans réseau, il part au retour de la connexion.') + '</p>';
+  h += '<p class="pc-note">' + (gab ? 'Pour enregistrer : ajustez d\'abord les points du gabarit.' : v.ok && !pret ? 'Pour enregistrer : indiquez la fiabilité des limites et confirmez l\'identité de la parcelle.' : 'Le contour enregistré est transmis au Branch Manager pour validation. Sans réseau, il part au retour de la connexion.') + '</p>';
   h += '<p class="pc-note">Superficie cartographique : estimation pour le suivi AFLP calculée sur l\'ellipsoïde WGS84, <b>pas une superficie foncière certifiée</b>.</p>';
   p.innerHTML = h;
   Array.prototype.forEach.call(p.querySelectorAll('input[name=pcConf]'), function (r) { r.addEventListener('change', function () { ed.confiance = r.value; sauver(); peindrePanneau(); }); });
@@ -970,15 +1033,31 @@ function importer(f) {
   };
   r.readAsText(f);
 }
+/* Lot 2 : sommet moyenné (cible 3–5 m). Lecture immobile de 20 à 60 s ; arrêt dès 10 lectures à la cible après
+   20 s, ou à 30 lectures, ou à 60 s. Le sommet est refusé, et rien n'est ajouté, si la cible n'est pas tenue. */
 function sommetGps() {
-  var max = seuil('precision_gps_max_m', 30), btn = document.querySelector('[data-pc="gps-sommet"]');
-  if (btn) { btn.disabled = true; btn.textContent = 'Lecture de la position…'; }
-  lecturesGps(12000, 6, function (l) { var b = C.combinerLectures(l); if (btn && b) btn.textContent = 'Précision ' + Math.round(b.precision) + ' m · ' + l.length + ' lecture(s)'; }).then(function (l) {
-    var b = C.combinerLectures(l); if (!b) throw new Error('Aucune position reçue : réessayez à découvert.');
-    modifier(function () { ed.sommets.push([b.lng, b.lat]); ed.sommets_gps.push({ precision: b.precision, lectures: b.lectures }); ed.selection = ed.sommets.length - 1; if (ed.methode === 'SATELLITE' && ed.sommets.length > 1) ed.methode = 'MIXTE'; });
-    if (carte) carte.setView([b.lat, b.lng], Math.max(carte.getZoom(), 17));
-    if (b.precision > max) { var z = document.getElementById('pcFondMsg'); if (z) z.innerHTML = avis('alerte', 'Sommet ajouté avec une précision faible (' + Math.round(b.precision) + ' m). Il sera signalé au Chef de Zone. Vous pouvez le supprimer et réessayer.'); }
-  }).catch(function (e) { var z = document.getElementById('pcFondMsg'); if (z) z.innerHTML = avis('erreur', esc(e.message)); peindrePanneau(); });
+  var cible = seuil('precision_sommet_cible_m', 5), mini = seuil('lectures_sommet_min', 5), btn = document.querySelector('[data-pc="gps-sommet"]');
+  var debut = Date.now(), z = document.getElementById('pcFondMsg');
+  if (btn) { btn.disabled = true; btn.textContent = 'Restez immobile… lecture de la position'; }
+  if (z) z.innerHTML = '';
+  lecturesGps(60000, 30, function (l) {
+    var m = C.moyenneSommet(l, cible, mini), s = Math.round((Date.now() - debut) / 1000);
+    if (btn) btn.textContent = 'Immobile · ' + m.lectures + ' lecture(s) à ' + cible + ' m ou mieux sur ' + m.total + ' · ' + s + ' s';
+    return m.lectures >= Math.max(10, mini) && Date.now() - debut >= 20000;
+  }).then(function (l) {
+    var m = C.moyenneSommet(l, cible, mini);
+    if (!m.total) throw new Error('Aucune position reçue : activez la localisation et réessayez à découvert.');
+    if (!m.ok) {
+      if (z) z.innerHTML = avis('alerte', '<b>Sommet refusé, rien n\'a été ajouté.</b> ' + (m.motif === 'DISPERSION'
+        ? 'Les lectures sont trop dispersées (' + m.dispersion_m + ' m pour une cible de ' + cible + ' m).'
+        : 'Seulement ' + m.lectures + ' lecture(s) à ' + cible + ' m ou mieux (il en faut ' + mini + ')' + (m.meilleure_m != null ? ', meilleure lecture ' + m.meilleure_m + ' m' : '') + '.')
+        + ' Restez immobile sur le sommet, éloignez-vous un peu des grands arbres et touchez de nouveau le bouton.');
+      peindreBarre(); return peindrePanneau();
+    }
+    modifier(function () { ed.sommets.push([m.lng, m.lat]); ed.sommets_gps.push({ precision: m.precision, lectures: m.lectures, total: m.total, dispersion_m: m.dispersion_m, cible_m: cible }); ed.selection = ed.sommets.length - 1; if (ed.methode === 'SATELLITE' && ed.sommets.length > 1) ed.methode = 'MIXTE'; });
+    if (carte) carte.setView([m.lat, m.lng], Math.max(carte.getZoom(), 17));
+    var zz = document.getElementById('pcFondMsg'); if (zz) zz.innerHTML = avis('ok', 'Sommet ' + ed.sommets.length + ' ajouté : précision ' + m.precision + ' m, moyenne de ' + m.lectures + ' lectures.');
+  }).catch(function (e) { var zz = document.getElementById('pcFondMsg'); if (zz) zz.innerHTML = avis('erreur', esc(e.message)); peindreBarre(); peindrePanneau(); });
 }
 function envoyer() {
   var v = C.verifier(ed.sommets, (etat.params || {}).seuils);
@@ -1015,24 +1094,141 @@ function validerAjout() {
   return L.file.ajouter(o, 'Nouvelle parcelle « ' + nom.trim() + ' »').then(function () { return synchroniser(); }).then(function () { etat.liste = null; aller('parcelles/p/' + id); });
 }
 
-/* ------------------------------------------------------------------ 5. validation (Chef de Zone ; BM en exception) */
-function validation() {
-  if (!peutValider() && !peutPreverifier()) { peindre(tete('À valider', '') + avis('erreur', 'Réservé au Chef de Zone, au Chef d\'Unité (pré-vérification) et au Branch Manager.')); return Promise.resolve(); }
+
+/* ------------------------------------------------------------------ Lot 5 : préparer ma mission */
+/* « Préparer ma mission » (plan « Mapping des champs sans réseau », lot 5). Au bureau, avec du réseau, l'agent
+   choisit les villages de sa sortie et touche un seul bouton. Le téléphone : 1) envoie ce qui attend ; 2) charge
+   les champs de son périmètre et les réglages ; 3) prépare l'Observatoire ; 4) télécharge les cartes satellite
+   gratuites (Sentinel-2) du catalogue qui couvrent ces villages. Puis un contrôle avant départ dit, ligne par
+   ligne, ce qui est prêt et ce qui manque. Rien n'est inventé : un village sans carte est signalé comme tel. */
+function villagesListe(liste) {
+  var v = {};
+  (liste || []).forEach(function (x) {
+    if (!x.village_id) return;
+    var o = v[x.village_id] || (v[x.village_id] = { id: x.village_id, nom: x.village_nom || 'Village', cluster: x.cluster_code || '', lat: null, lng: null, n: 0, sansAccord: 0, sansPoint: 0 });
+    o.n++; if (x.consentement_gps !== true) o.sansAccord++; if (x.latitude == null) o.sansPoint++;
+    if (o.lat == null && x.village_latitude != null) { o.lat = Number(x.village_latitude); o.lng = Number(x.village_longitude); }
+  });
+  return Object.keys(v).map(function (k) { return v[k]; }).sort(function (a, b) { return (a.cluster + a.nom).localeCompare(b.cluster + b.nom); });
+}
+function mission() {
+  if (!peutSaisir()) { peindre(tete('Préparer ma mission', '', lien('Retour', 'parcelles', 'secondary')) + avis('erreur', 'Réservé aux agents qui cartographient (Chef d\'Unité, assistant, Branch Manager).')); return Promise.resolve(); }
+  peindre(tete('Préparer ma mission', '') + '<div class="ops-empty">Chargement…</div>');
+  return Promise.all([parametres(), chargerListe(), L.cache.lire('mission')]).then(function (r) {
+    var villages = villagesListe(r[1]), prec = r[2] || {}, choisis = prec.villages || [];
+    var h = tete('Préparer ma mission', 'Au bureau, avec du réseau : un seul bouton pour partir sans réseau.', lien('Retour', 'parcelles', 'secondary')) +
+      (enLigne() ? '' : avis('alerte', '<b>Pas de réseau.</b> La préparation se fait avec une connexion. Le dernier contrôle enregistré reste affiché ci-dessous.')) +
+      '<section class="card"><div class="card-head"><div><h2>1. Villages de la sortie</h2></div></div>' +
+      (villages.length ? '<div class="pc-mission-villages">' + villages.map(function (v) {
+        return '<label class="pc-case"><input type="checkbox" name="pcMissionV" value="' + esc(v.id) + '"' + (choisis.indexOf(v.id) >= 0 ? ' checked' : '') + '> <b>' + esc(v.nom) + '</b> <small>' + esc(v.cluster || 'sans cluster') + ' · ' + v.n + ' parcelle(s)</small></label>';
+      }).join('') + '</div>' : '<div class="ops-empty">Aucune parcelle dans votre périmètre.</div>') + '</section>' +
+      '<div class="pc-actions pc-actions-fin">' + bouton('PRÉPARER MA MISSION', 'mission-preparer', 'pc-cmd-principal pc-capture', enLigne() && villages.length ? '' : ' disabled') + '</div>' +
+      '<div id="pcMissionEtapes"></div><div id="pcMissionControle">' + (prec.controle ? controleHtml(prec) : '') + '</div>';
+    peindre(h);
+  });
+}
+function controleHtml(m) {
+  var c = m.controle || [], ok = c.every(function (x) { return x.ok !== false; });
+  return '<section class="card"><div class="card-head"><div><h2>2. Contrôle avant départ</h2></div></div>' +
+    avis(ok ? 'ok' : 'alerte', ok ? '<b>Téléphone prêt pour la mission</b> (préparé le ' + esc(heureFr(m.le)) + ').' : '<b>À compléter avant de partir</b> (contrôle du ' + esc(heureFr(m.le)) + ').') +
+    '<ul class="pc-controle">' + c.map(function (x) { return '<li class="' + (x.ok === false ? 'ko' : x.ok === null ? 'info' : 'ok') + '">' + (x.ok === false ? '✗ ' : x.ok === null ? '• ' : '✓ ') + esc(x.texte) + '</li>'; }).join('') + '</ul></section>';
+}
+function preparerMission(b) {
+  var ids = Array.prototype.map.call(document.querySelectorAll('input[name=pcMissionV]:checked'), function (i) { return i.value; });
+  var zone = document.getElementById('pcMissionEtapes');
+  function etape(t, ton) { if (zone) zone.insertAdjacentHTML('beforeend', avis(ton || 'info', esc(t))); }
+  if (!ids.length) { if (zone) zone.innerHTML = avis('erreur', 'Cochez au moins un village.'); return; }
+  if (!enLigne()) { if (zone) zone.innerHTML = avis('erreur', 'Pas de réseau : la préparation se fait avec une connexion.'); return; }
+  b.disabled = true; if (zone) zone.innerHTML = '';
+  var res = { le: new Date().toISOString(), villages: ids, controle: [] }, M = global.ANAGROCI_CARTES_HORS_LIGNE, O = global.ANAGROCI_OBS_LOCAL;
+  function ctl(ok, texte) { res.controle.push({ ok: ok, texte: texte }); }
+  etape('Envoi des données qui attendent sur ce téléphone…');
+  return synchroniser(true).catch(function () { return null; }).then(function () {
+    return O && O.synchroniser ? client().then(function (c) { return c ? O.synchroniser(c) : null; }).catch(function () { return null; }) : null;
+  }).then(function () {
+    etape('Chargement des champs et des réglages…');
+    etat.params = null;
+    return Promise.all([parametres(), chargerListe(true)]);
+  }).then(function (r) {
+    var vs = villagesListe(r[1]).filter(function (v) { return ids.indexOf(v.id) >= 0; }), n = 0, sa = 0, sp = 0;
+    vs.forEach(function (v) { n += v.n; sa += v.sansAccord; sp += v.sansPoint; });
+    ctl(true, n + ' parcelle(s) enregistrée(s) sur le téléphone pour ' + vs.length + ' village(s).');
+    ctl(null, sa ? sa + ' parcelle(s) sans accord GPS connu : sur place, cochez « Accord recueilli » si le producteur a donné son accord.' : 'Accord GPS connu pour toutes les parcelles.');
+    ctl(null, sp + ' parcelle(s) encore sans point GPS.');
+    var vide = vs.filter(function (v) { return !actif('localisation', v.cluster); });
+    if (vide.length) ctl(false, 'Cartographie non activée pour : ' + vide.map(function (v) { return v.nom + ' (' + (v.cluster || 'sans cluster') + ')'; }).join(', ') + '.');
+    etape('Préparation de l\'Observatoire…');
+    var camp = global.ANAGROCI_CAMPAIGN && global.ANAGROCI_CAMPAIGN.id && global.ANAGROCI_CAMPAIGN.id();
+    var obs = O && O.preparer && camp ? client().then(function (c) { return O.preparer(c, camp); }).then(function (x) { ctl(true, 'Observatoire prêt : ' + (x && x.champs != null ? x.champs : 0) + ' champ(s) suivi(s).'); })
+      .catch(function (e) { ctl(false, 'Observatoire non préparé : ' + (e && e.message || 'erreur') + '.'); }) : Promise.resolve(ctl(null, 'Observatoire : aucune campagne ouverte sur ce téléphone.'));
+    return obs.then(function () { return cartesMission(vs, M, etape, ctl); });
+  }).then(function () {
+    return L.file.toutes().then(function (l) {
+      var att = l.filter(function (o) { return o.etat === 'ATTENTE' || o.etat === 'ENVOI'; }).length, pb = l.filter(function (o) { return o.etat === 'CONFLIT' || o.etat === 'REJETE'; }).length;
+      ctl(att ? false : true, att ? att + ' envoi(s) encore en attente : réessayez la préparation avec un meilleur réseau.' : 'Aucun envoi en attente.');
+      if (pb) ctl(false, pb + ' envoi(s) refusé(s) ou en conflit à régler (voir le journal).');
+    });
+  }).then(function () {
+    var perm = navigator.permissions && navigator.permissions.query ? navigator.permissions.query({ name: 'geolocation' }).then(function (q) { return q.state; }).catch(function () { return null; }) : Promise.resolve(null);
+    var esp = navigator.storage && navigator.storage.estimate ? navigator.storage.estimate().catch(function () { return null; }) : Promise.resolve(null);
+    return Promise.all([perm, esp]).then(function (r) {
+      if (r[0] === 'denied') ctl(false, 'Localisation refusée pour FBMS : autorisez-la dans les réglages du téléphone.');
+      else ctl(r[0] === 'granted' ? true : null, r[0] === 'granted' ? 'Localisation autorisée.' : 'Localisation : le téléphone demandera l\'autorisation au premier usage.');
+      if (r[1] && r[1].quota) { var libre = (r[1].quota - (r[1].usage || 0)) / (1024 * 1024); ctl(libre > 50, 'Espace libre pour FBMS : ' + Math.round(libre) + ' Mo' + (libre > 50 ? '.' : ' : libérez de la place sur le téléphone.')); }
+      var moi = L.compte(); ctl(!!moi && moi !== 'inconnu', moi && moi !== 'inconnu' ? 'Session ouverte sur ce téléphone.' : 'Session absente : reconnectez-vous avant de partir.');
+    });
+  }).then(function () {
+    return L.cache.ecrire('mission', res);
+  }).then(function () {
+    if (zone) zone.innerHTML = '';
+    var c = document.getElementById('pcMissionControle'); if (c) c.innerHTML = controleHtml(res);
+    b.disabled = false;
+  }).catch(function (e) { b.disabled = false; etape('Préparation interrompue : ' + (e && e.message || 'erreur') + '. Réessayez avec un meilleur réseau.', 'erreur'); });
+}
+function cartesMission(vs, M, etape, ctl) {
+  if (!M || !M.catalogue) { ctl(false, 'Gestionnaire de cartes non chargé : rouvrez FBMS après sa mise à jour.'); return Promise.resolve(); }
+  etape('Recherche des cartes satellite gratuites pour ces villages…');
+  function dedans(b, v) { return v.lat != null && b && v.lng >= b[0] && v.lng <= b[2] && v.lat >= b[1] && v.lat <= b[3]; }
+  return M.catalogue(true).then(function (cat) {
+    var zones = cat.zones || [], aFaire = {}, sans = [];
+    vs.forEach(function (v) { var z = zones.filter(function (x) { return dedans(x.bounds, v); }); if (z.length) z.forEach(function (x) { aFaire[x.id] = x; }); else sans.push(v.nom); });
+    return M.liste().then(function (l) {
+      var dispo = {}; l.forEach(function (p) { if (p.actif && p.etat === 'DISPONIBLE') dispo[p.id] = true; });
+      var ids = Object.keys(aFaire).filter(function (id) { return !dispo[id]; });
+      return ids.reduce(function (pr, id) {
+        return pr.then(function () {
+          etape('Téléchargement de la carte « ' + aFaire[id].name + ' »…');
+          return M.telecharger(id).then(function () { dispo[id] = true; }).catch(function (e) { ctl(false, 'Carte « ' + aFaire[id].name + ' » non téléchargée : ' + (e && e.message || 'erreur') + '.'); });
+        });
+      }, Promise.resolve()).then(function () {
+        var ok = Object.keys(aFaire).filter(function (id) { return dispo[id]; });
+        if (ok.length) ctl(true, ok.length + ' carte(s) satellite sur le téléphone pour ces villages.');
+        if (sans.length) ctl(null, 'Pas encore de carte satellite pour : ' + sans.join(', ') + '. Le tracé reste possible au GPS (marcher le contour) ; le bureau peut préparer ces cartes.');
+      });
+    });
+  }).catch(function (e) { ctl(false, 'Catalogue des cartes indisponible : ' + (e && e.message || 'erreur') + '.'); });
+}
+
+/* ------------------------------------------------------------------ 5. validation (Branch Manager ou son suppléant désigné) */
+function validation() { return parametres().then(validationSuite); }
+function validationSuite() {
+  if (!peutValiderContours()) { peindre(tete('À valider', '', lien('Retour', 'parcelles', 'secondary')) + avis('erreur', 'La validation des contours est réservée au Branch Manager et à son suppléant désigné.')); return Promise.resolve(); }
   peindre(tete('Contours à valider', '') + '<div class="ops-empty">Chargement…</div>');
-  return Promise.all([lire('plot_map_geometries_v', 'id,plot_id,cluster_code,zone_code,version_no,method,area_m2,boundary_confidence,producer_confirmation,auteur_nom,created_by_role,created_at,preverifie_par_nom,row_version', function (r) { return r.eq('status', 'SOUMIS').order('created_at'); }),
+  return Promise.all([lire('plot_map_geometries_v', 'id,plot_id,cluster_code,zone_code,version_no,method,area_m2,boundary_confidence,producer_confirmation,auteur_nom,created_by,created_by_role,created_at,row_version', function (r) { return r.eq('status', 'SOUMIS').order('created_at'); }),
     lire('farmer_plot_anomalies', 'geometry_id,type,bloquante', function (r) { return r.eq('statut', 'OUVERTE'); }), chargerListe()]).then(function (r) {
-    if (peutPreverifier()) r[0] = r[0].filter(function (g) { return g.created_by_role === 'AUH' && !g.preverifie_par_nom; });   // la lecture reste limitée au cluster par le serveur
     var anos = {}, parc = {};
     r[1].forEach(function (a) { (anos[a.geometry_id] = anos[a.geometry_id] || []).push(a); });
     r[2].forEach(function (x) { parc[x.plot_id] = x; });
     var p = profil();
-    peindre(tete(peutPreverifier() ? 'Contours à pré-vérifier' : 'Contours à valider', peutPreverifier() ? 'Cluster ' + (p.cluster || 'non renseigné') + ' · tracés de vos assistants, avant la décision du Chef de Zone' : classe() === 'ZH' ? 'Zone ' + (p.zone || 'non renseignée') : 'Branch Manager · décision en exception justifiée uniquement', lien('Retour', 'parcelles', 'secondary')) +
-      (classe() === 'ZH' && !p.zone ? avis('erreur', 'Votre zone n\'est pas renseignée dans votre profil : le serveur refusera toute validation. Contactez le Branch Manager.') : '') +
+    var moi = moiId();
+    peindre(tete('Contours à valider', (classe() === 'ABM' ? 'Suppléant du Branch Manager · mêmes droits de validation' : 'Branch Manager · tout contour soumis arrive ici') + ' · ' + r[0].length + ' en attente', lien('Retour', 'parcelles', 'secondary')) +
+      (etat.message ? avis('ok', esc(etat.message)) : '') +
       (r[0].length ? '<div class="pc-liste">' + r[0].map(function (g) {
         var x = parc[g.plot_id] || {}, a = anos[g.id] || [], bl = a.filter(function (z) { return z.bloquante; }).length;
-        return '<a class="pc-ligne" href="#parcelles/valider/' + esc(g.id) + '"><div><b class="mono">' + esc(x.producteur_code || '') + '</b> · ' + esc(x.local_name || 'Parcelle') + '<small>' + esc(x.village_nom || '') + ' · ' + esc(g.cluster_code) + ' · v' + g.version_no + ' · ' + esc(C.METHODES[g.method]) + ' · par ' + esc(g.auteur_nom || '') + ' le ' + heureFr(g.created_at) + (g.preverifie_par_nom ? ' · pré-vérifié' : '') + '</small></div>' +
+        return '<a class="pc-ligne" href="#parcelles/valider/' + esc(g.id) + '"><div><b class="mono">' + esc(x.producteur_code || '') + '</b> · ' + esc(x.local_name || 'Parcelle') + '<small>' + esc(x.village_nom || '') + ' · ' + esc(g.cluster_code) + ' · v' + g.version_no + ' · ' + esc(C.METHODES[g.method]) + ' · par ' + esc(g.auteur_nom || '') + ' le ' + heureFr(g.created_at) + (String(g.created_by) === moi ? ' · <b>votre tracé : validé par l\'autre validateur</b>' : '') + '</small></div>' +
           '<div class="pc-ligne-d"><b>' + ha(g.area_m2) + '</b>' + (bl ? '<span class="pc-badge pc-st-a_corriger">' + bl + ' anomalie(s) bloquante(s)</span>' : a.length ? '<span class="pc-badge pc-st-soumis">' + a.length + ' signalement(s)</span>' : '') + '</div></a>';
-      }).join('') + '</div>' : '<div class="ops-empty">Aucun contour en attente dans votre périmètre.</div>'));
+      }).join('') + '</div>' : '<div class="ops-empty">Aucun contour en attente de validation.</div>'));
+    etat.message = null;
   }).catch(function (e) { peindre(tete('Contours à valider', '') + avis('erreur', esc(e.message))); });
 }
 function valider(gid) {
@@ -1042,7 +1238,7 @@ function valider(gid) {
     return Promise.all([g, parcelle(g.plot_id), lire('farmer_plot_anomalies', '*', function (r) { return r.eq('geometry_id', gid); }), parametres()]);
   }).then(function (r) {
     var g = r[0], x = r[1] || {}, anos = r[2], ouvertes = anos.filter(function (a) { return a.statut === 'OUVERTE'; }), bloq = ouvertes.filter(function (a) { return a.bloquante; });
-    var ecart = C.ecartDeclare(g.area_m2, x.declared_area, x.area_unit), bm = classe() === 'BM';
+    var ecart = C.ecartDeclare(g.area_m2, x.declared_area, x.area_unit), monTrace = String(g.created_by) === moiId();
     var ids = ouvertes.map(function (a) { return a.other_geometry_id; }).filter(Boolean);
     var h = tete('Vérifier un contour', (x.producteur_code || '') + ' · ' + (x.local_name || '') + ' · ' + (x.village_nom || '') + ' · ' + g.cluster_code, lien('Retour', 'parcelles/validation', 'secondary')) +
       '<div class="pc-grille"><div>' +
@@ -1057,13 +1253,11 @@ function valider(gid) {
           (a.statut === 'OUVERTE' ? '<div class="pc-ano-form"><select data-ano="' + esc(a.id) + '">' + optionsClassement(a.type) + '</select><input type="text" placeholder="Justification (obligatoire)" data-ano-j="' + esc(a.id) + '" maxlength="300">' + bouton('Enregistrer le classement', 'classer', 'secondary pc-mini', ' data-v="' + esc(a.id) + '"') + '</div>'
             : '<small>' + esc(a.classification || '') + ' : ' + esc(a.justification || '') + '</small>') + '</div>';
       }).join('') + '</section>' : '') +
-      (peutPreverifier() ? '<section class="card pc-decision"><div class="card-head"><div><h2>Pré-vérification</h2></div></div>' + (g.preverifie_par_nom ? avis('info', 'Déjà pré-vérifié par ' + esc(g.preverifie_par_nom) + '.') :
-        '<label class="pc-champ"><span>Observation pour le Chef de Zone (facultatif)</span><textarea id="pcComment" rows="3" maxlength="500"></textarea></label><div class="pc-actions">' + bouton('Pré-vérifier et transmettre au Chef de Zone', 'preverifier') + '</div>') +
-        '<p class="pc-note">La pré-vérification ne valide pas : seul le Chef de Zone décide. Une correction se demande au Chef de Zone.</p></section>' :
+      (!peutValiderContours() ? avis('info', 'La décision revient au Branch Manager ou à son suppléant désigné.') :
+      monTrace ? '<section class="card pc-decision"><div class="card-head"><div><h2>Décision</h2></div></div>' + avis('info', 'Vous avez tracé ce contour : il est validé par l\'autre validateur (Branch Manager ou suppléant).') + '</section>' :
       '<section class="card pc-decision"><div class="card-head"><div><h2>Décision</h2></div></div>' +
       (bloq.length ? avis('alerte', 'Validation impossible tant que les anomalies bloquantes ne sont pas classées.') : '') +
       '<label class="pc-champ"><span>Commentaire (obligatoire pour une correction)</span><textarea id="pcComment" rows="3" maxlength="500"></textarea></label>' +
-      (bm ? '<label class="pc-case"><input type="checkbox" id="pcException"> Décision exceptionnelle du Branch Manager (justification d\'au moins 15 caractères, journalisée)</label>' : '') +
       '<div class="pc-actions">' + bouton('Valider le contour', 'decider', '', (bloq.length ? ' disabled' : '') + ' data-v="VALIDER"') + bouton('Demander une correction', 'decider', 'secondary', ' data-v="A_CORRIGER"') + '</div>' +
       '<p class="pc-note">Valider confirme le contour pour le suivi AFLP : ce n\'est pas une certification topographique.</p></section>') +
       '</div><div id="pcCarteVal" class="pc-carte pc-carte-mini" aria-label="Carte du contour et des parcelles voisines"></div></div>';
@@ -1120,6 +1314,7 @@ function pilotage() {
       ((t.par_agent || []).length ? t.par_agent.map(function (a) { return '<tr><td>' + esc(a.agent) + '</td><td>' + esc(a.role || '') + '</td><td>' + a.contours + '</td><td>' + a.soumis + '</td><td>' + a.valides + '</td><td>' + a.a_corriger + '</td></tr>'; }).join('') : '<tr><td colspan="6">Aucun contour sur la période.</td></tr>') +
       '</tbody></table></div></section>' + panneauActivation();
     peindre(h);
+    remplirSuppleants();
   }).catch(function (e) { peindre(tete('Carte des parcelles', '', lien('Retour', 'parcelles', 'secondary')) + avis('erreur', esc(e.message))); });
 }
 /* Activation progressive (indicateurs de fonctionnalité) : Branch Manager uniquement, contrôlé par le serveur
@@ -1134,6 +1329,10 @@ function panneauActivation() {
     '<fieldset class="pc-choix"><legend>Clusters pilotes (les deux fonctions ne s\'ouvrent que dans ces clusters)</legend>' + ['BEOUMI', 'BOTRO', 'BROBO', 'DIABO', 'DJEBONOUA', 'SAKASSOU'].map(function (c) {
       return '<label class="pc-puce' + (pil.indexOf(c) >= 0 ? ' actif' : '') + '"><input type="checkbox" name="pcActCl" value="' + c + '"' + (pil.indexOf(c) >= 0 ? ' checked' : '') + '> ' + c + '</label>'; }).join('') + '</fieldset>' +
     '<div class="pc-actions">' + bouton('Enregistrer l\'activation', 'activer') + '</div>' +
+    '<h3>Validation des contours</h3>' +
+    '<p class="pc-note">Tout contour soumis arrive directement chez vous. Votre suppléant, un Assistant Branch Manager, a exactement les mêmes droits de validation. Un contour que vous tracez vous-même est validé par lui.</p>' +
+    '<label class="pc-champ"><span>Suppléant pour la validation</span><select id="pcSuppleant"><option value="">Chargement…</option></select></label>' +
+    '<div class="pc-actions">' + bouton('Enregistrer le suppléant', 'suppleant') + '</div>' +
     '<h3>Image satellite</h3>' +
     '<label class="pc-champ"><span>Fournisseur</span><select id="pcImF">' + opt('aucun', 'Aucune image') + opt('esri', 'Esri World Imagery (ArcGIS Location Platform)') + opt('tms', 'Orthophoto sous licence (adresse TMS)') + opt('osm', 'Plan OpenStreetMap (pas une image)') + '</select></label>' +
     '<label class="pc-champ"><span>Clé d\'API Esri (portée « basemaps », restreinte au site FBMS)</span><input id="pcImCle" type="password" autocomplete="off" placeholder="' + (im.cle ? 'Clé enregistrée (…' + esc(String(im.cle).slice(-4)) + ') : laisser vide pour la garder' : 'AAPT…') + '"></label>' +
@@ -1142,6 +1341,15 @@ function panneauActivation() {
     '<label class="pc-case"><input type="checkbox" id="pcImLicOk"' + (im.licence_confirmee ? ' checked' : '') + '> Je confirme qu\'ANAGROCI dispose des droits d\'utilisation de cette image, y compris le tracé des limites (conditions du fournisseur acceptées).</label>' +
     '<div class="pc-actions">' + bouton('Enregistrer l\'image satellite', 'imagerie') + '</div>' +
     '<p class="pc-note">Actuellement : ' + esc(f === 'aucun' ? 'aucune image' : f) + (im.licence_confirmee ? ' (licence confirmée)' : '') + '. Ces fonds en ligne ne sont pas téléchargés. Les paquets autorisés sont préparés séparément dans « Cartes hors ligne ». Commencez par un seul cluster.</p></section>';
+}
+/* Liste des Assistant Branch Managers actifs (lecture réservée au Branch Manager par les règles du serveur). */
+function remplirSuppleants() {
+  var sel = document.getElementById('pcSuppleant'); if (!sel) return;
+  var actuel = suppleants()[0] || '';
+  lire('profils', 'user_id,nom,role,actif', function (r) { return r.eq('role', 'Assistant Branch Manager').eq('actif', true).order('nom'); }).then(function (l) {
+    var s2 = document.getElementById('pcSuppleant'); if (!s2) return;
+    s2.innerHTML = '<option value="">Aucun suppléant</option>' + l.map(function (u) { return '<option value="' + esc(u.user_id) + '"' + (String(u.user_id) === actuel ? ' selected' : '') + '>' + esc(u.nom || 'Assistant Branch Manager') + '</option>'; }).join('');
+  }).catch(function () { var s2 = document.getElementById('pcSuppleant'); if (s2) s2.innerHTML = '<option value="">Liste indisponible (connexion nécessaire)</option>'; });
 }
 function telecharger(nom, contenu, type) {
   var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([contenu], { type: type })); a.download = nom;
@@ -1197,6 +1405,7 @@ function rendre() {
   var r;
   switch (p[1]) {
     case 'cartes-hors-ligne': r = cartesHorsLigne(); break;
+    case 'mission': r = mission(); break;
     case 'p': r = fiche(p[2]); break;
     case 'parcours': case 'localiser': r = parcours(p[2]); break;
     case 'tracer': r = tracer(p[2], p[3] || 'sat'); break;
@@ -1332,6 +1541,7 @@ document.addEventListener('click', function (ev) {
     majAccord();
   }
   else if (a === 'accord-enregistrer' && ed && ed.parcours) enregistrerAccord(b);
+  else if (a === 'accord-hors-ligne' && ed && ed.parcours) enregistrerAccordHorsLigne(b);
   else if (a === 'gps-sommet') sommetGps();
   else if (a === 'annuler' && ed && ed.historique && ed.historique.length) { ed.retablir.push(instantane()); restaurer(ed.historique.pop()); ed.selection = null; apresModif(); }
   else if (a === 'retablir' && ed && ed.retablir && ed.retablir.length) { ed.historique.push(instantane()); restaurer(ed.retablir.pop()); ed.selection = null; apresModif(); }
@@ -1384,10 +1594,11 @@ document.addEventListener('click', function (ev) {
       .catch(function (e) { b.disabled = false; alerteDecision(e.message); });
   }
   else if (a === 'decider' && ed && ed.validation) {
-    var com = (document.getElementById('pcComment') || {}).value || '', exc = !!(document.getElementById('pcException') || {}).checked;
-    rpc('plot_map_decider', { p_geometry: ed.validation.id, p_decision: v, p_commentaire: com, p_version: ed.validation.row_version, p_exception: exc })
+    var com = (document.getElementById('pcComment') || {}).value || '';
+    b.disabled = true;
+    rpc('plot_map_decider', { p_geometry: ed.validation.id, p_decision: v, p_commentaire: com, p_version: ed.validation.row_version, p_exception: false })
       .then(function () { etat.liste = null; etat.message = v === 'VALIDER' ? 'Contour validé.' : 'Correction demandée à l\'agent.'; aller('parcelles/validation'); })
-      .catch(function (e) { alerteDecision(e.message); });
+      .catch(function (e) { b.disabled = false; alerteDecision(e.message); });
   }
   else if (a === 'activer') {
     var obj = { localisation: !!(document.getElementById('pcActLoc') || {}).checked, contours: !!(document.getElementById('pcActCont') || {}).checked,
@@ -1396,6 +1607,14 @@ document.addEventListener('click', function (ev) {
     b.disabled = true;
     rpc('plot_map_parametre_definir', { p_cle: 'activation', p_valeur: obj }).then(function () { etat.params = null; return parametres(); })
       .then(function () { etat.message = 'Activation enregistrée.'; pilotage(); }).catch(function (e) { b.disabled = false; alerteDecision(e.message); });
+  }
+  else if (a === 'mission-preparer') preparerMission(b);
+  else if (a === 'suppleant') {
+    var su = (document.getElementById('pcSuppleant') || {}).value || '';
+    b.disabled = true;
+    rpc('plot_map_parametre_definir', { p_cle: 'validation', p_valeur: { suppleants: su ? [su] : [] } }).then(function () { etat.params = null; return parametres(); })
+      .then(function () { etat.message = su ? 'Suppléant enregistré : il valide les contours avec les mêmes droits que vous.' : 'Suppléant retiré : vous êtes seul à valider les contours.'; pilotage(); })
+      .catch(function (e) { b.disabled = false; alerteDecision(e.message); });
   }
   else if (a === 'imagerie') {
     var im0 = (etat.params || {}).imagerie || {}, fv = (document.getElementById('pcImF') || {}).value || 'aucun', cle = ((document.getElementById('pcImCle') || {}).value || '').trim();
