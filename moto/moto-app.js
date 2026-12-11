@@ -28,7 +28,8 @@
   function badge(code, prefixe) { return '<span class="mm-badge mm-' + (TONS[code] || 'neutre') + '">' + (prefixe ? esc(prefixe) + ' · ' : '') + esc(C.libelle(code)) + '</span>'; }
   function toast(msg, ton) {
     var t = document.createElement('div'); t.className = 'mm-toast mm-' + (ton || 'info'); t.setAttribute('role', 'status'); t.textContent = msg;
-    document.body.appendChild(t); setTimeout(function () { t.classList.add('mm-toast-out'); }, 4200); setTimeout(function () { t.remove(); }, 4800);
+    var duree = String(msg).length > 70 ? 9000 : 4200; /* message long (ex. demande ≠ vidange faite) : le temps de le lire */
+    document.body.appendChild(t); setTimeout(function () { t.classList.add('mm-toast-out'); }, duree); setTimeout(function () { t.remove(); }, duree + 600);
   }
   function chargerScript(src) {
     return new Promise(function (ok, ko) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { ko(new Error('Chargement impossible : ' + src)); }; document.head.appendChild(s); });
@@ -1099,6 +1100,7 @@
     etatsPourCompte = etatsPourCompte.filter(function (x) { return x.beneficiaire_id !== S.profil.user_id; });
     if (etatsPourCompte.length) await beneficiaires().catch(function () { return []; });
     var blocMission = MISSION && m ? await MISSION.blocOperations(m).catch(function () { return ''; }) : '';
+    var blocVidange = m ? await bandeauVidange(m).catch(function () { return ''; }) : '';
     var aInspecter = [];
     if (S.classe === 'ZONE') {
       var maZone = String(S.profil.zone || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/\s+/g, '_');
@@ -1108,10 +1110,12 @@
     vue().innerHTML = '<div class="mm-entete"><div><h1>Opérations</h1><p>Saisies terrain : elles fonctionnent sans réseau et partent automatiquement au retour de la connexion.</p></div></div>' + bandeauHorsLigne() +
       (liste.length ? '<div class="mm-champ mm-large"><label for="opMoto">Moto</label><select id="opMoto">' + liste.map(function (x) { return '<option value="' + esc(x.id) + '"' + (m && x.id === m.id ? ' selected' : '') + '>' + esc(x.code + ' · ' + (x.immatriculation || 'immatriculation en attente')) + '</option>'; }).join('') + '</select></div>' : '') +
       (m ? (immo || !m.autorisee_a_circuler ? '<div class="mm-bandeau mm-ko" role="alert"><b>Ne pas circuler.</b> ' + (immo ? 'Immobilisation de sécurité enregistrée sur cet appareil le ' + esc(C.dateHeureFr(immo.depuis)) + '.' : 'Moto non autorisée à circuler (' + esc(Number(m.defauts_bloquants_ouverts) > 0 && m.statut_technique === 'APTE' ? 'défaut de sécurité à corriger et faire vérifier' : C.libelle(m.statut_technique)) + ').') + '</div>' : '') +
-        blocMission + '<div class="mm-tuiles">' +
+        blocMission + blocVidange + '<div class="mm-tuiles">' +
         tuile('controle', 'Contrôle avant départ', 'Freins, pneus, direction, équipements', (immo || ['IMMOBILISEE', 'EN_REPARATION'].indexOf(m.statut_technique) >= 0) ? 'Moto immobilisée : un responsable doit d\'abord la remettre en service.' : null) +
         tuile('releve', 'Relevé kilométrique', 'Compteur du jour') + tuile('carburant', 'Achat de carburant', 'Litres, montant, plein, photo du reçu') +
-        tuile('incident', 'Déclarer un incident', 'Panne, accident, crevaison, anomalie', null, 'mm-tuile-alerte') + tuile('entretien', 'Demande d\'entretien', 'Vidange, réparation, révision') +
+        tuile('incident', 'Déclarer un incident', 'Panne, accident, crevaison, anomalie', null, 'mm-tuile-alerte') +
+        tuile('entretien', 'Demander une vidange', 'Ou une réparation, une révision : ouvre une demande') +
+        tuile('vidange_faite', 'Déclarer une vidange faite', 'Date, compteur, photo du compteur') +
         tuile('anomalie', 'Signaler une anomalie', 'Avec photo ; suivie jusqu\'à correction vérifiée') + '</div>'
         : '<div class="mm-vide"><b>Aucune moto en service pour vous.</b><p>Les saisies terrain s\'ouvrent après la remise officielle et l\'autorisation de circulation.</p></div>') +
       (dot.length ? '<section class="mm-bloc"><h2>Mes dotations à confirmer</h2>' + tableau(['Remise le', 'Mode', 'Montant remis', 'Frais', 'Référence', 'Action'], dot.map(function (x) {
@@ -1155,6 +1159,21 @@
   }
   /* Toute saisie terrain passe par la file locale, même en ligne : un seul
      chemin, idempotent, et aucune perte si le réseau tombe pendant l'envoi. */
+  /* AFLP FLEET 23 : ce que l'utilisateur de la moto voit sur la vidange, sans ambiguïté entre
+     « demande ouverte » et « vidange faite ». Hors connexion, rien n'est affiché (pas de faux état). */
+  async function bandeauVidange(m) {
+    var r = await Promise.all([
+      lireTable('moto_v_echeances', function (q) { return q.eq('moto_id', m.id).eq('regle', 'VIDANGE'); }).catch(function () { return []; }),
+      lireTable('moto_maintenances', function (q) { return q.eq('moto_id', m.id).eq('type_maintenance', 'VIDANGE').in('statut', ['DEMANDEE', 'TERMINEE']).order('demande_at', { ascending: false }).limit(5); }).catch(function () { return []; })]);
+    var alerte = C.alertesVidange(r[0])[0];
+    var declaree = r[1].filter(function (x) { return x.statut === 'TERMINEE'; })[0], demande = r[1].filter(function (x) { return x.statut === 'DEMANDEE'; })[0];
+    if (declaree) return '<div class="mm-bandeau mm-info" role="status"><b>Vidange déclarée faite</b> le ' + esc(C.dateFr(declaree.date_realisation)) + ' à ' + esc(C.km(declaree.compteur_km)) +
+      ' : en attente du contrôle d\'un responsable. L\'échéance sera mise à jour après ce contrôle.</div>';
+    var txtDemande = demande ? ' Demande de vidange ouverte le ' + C.dateFr(demande.demande_at) + ' : la vidange n\'est pas encore enregistrée. Une fois faite, touchez « Déclarer une vidange faite ».' : '';
+    if (alerte) return '<div class="mm-bandeau ' + (Number(alerte.km_restants) <= 0 ? 'mm-ko' : 'mm-warn') + '" role="alert"><b>' + esc(C.texteVidange(alerte)) + '</b>' +
+      esc(txtDemande || ' Touchez « Demander une vidange » ; une fois la vidange faite, touchez « Déclarer une vidange faite ».') + '</div>';
+    return demande ? '<div class="mm-bandeau mm-info" role="status">' + esc(txtDemande.trim()) + '</div>' : '';
+  }
   async function mettreEnFile(type, payload, libelle, fichiers) {
     var op = await OFF.ajouter(type, payload, { libelle: libelle, fichiers: fichiers });
     var r = {};
@@ -1164,6 +1183,7 @@
     if (etat.statut === 'REJETE') throw new Error('Rejeté par le serveur : ' + etat.message);
     return libelle + ' : enregistré sur l\'appareil, en attente de synchronisation' + (r && r.horsLigne ? ' (hors connexion).' : '.');
   }
+  function etatEnvoi(msg) { return /: synchronisé\.$/.test(msg) ? 'Envoyée au serveur.' : 'Gardée sur le téléphone : elle partira au retour du réseau.'; }
   function apresTerrain() { chargerFlotte().catch(function () {}).then(vueOperations); }
   var FORMULAIRES_TERRAIN = {
     controle: function (m) {
@@ -1218,9 +1238,33 @@
     },
     anomalie: function (m) { ACTIONS.signaler({}, m); },
     entretien: function (m) {
-      modale('Demande d\'entretien · ' + m.code, champ({ n: 'type_maintenance', l: 'Type', t: 'select', req: true, o: ['VIDANGE', 'ENTRETIEN_PREVENTIF', 'REVISION', 'REPARATION', 'PANNE'].map(function (t) { return [t, C.libelle(t)]; }) }) +
+      modale('Demander une vidange ou un entretien · ' + m.code, '<div class="mm-bandeau mm-info">Cette demande <b>n\'enregistre pas</b> la vidange. Une fois la vidange faite, revenez et touchez « Déclarer une vidange faite ».</div>' +
+        champ({ n: 'type_maintenance', l: 'Type', t: 'select', req: true, vide: false, v: 'VIDANGE', o: ['VIDANGE', 'ENTRETIEN_PREVENTIF', 'REVISION', 'REPARATION', 'PANNE'].map(function (t) { return [t, C.libelle(t)]; }) }) +
         champ({ n: 'description', l: 'Description', t: 'textarea', req: true, min: 5 }) + champ({ n: 'compteur_km', l: 'Compteur', t: 'nombre' }) + champ({ n: 'cout_estime', l: 'Coût estimé (FCFA)', t: 'nombre' }),
-        async function (v) { v.moto_id = m.id; var msg = await mettreEnFile('MAINTENANCE_DEMANDE', v, 'Entretien ' + m.code); apresTerrain(); return msg; }, 'Demander');
+        async function (v) {
+          v.moto_id = m.id;
+          var msg = await mettreEnFile('MAINTENANCE_DEMANDE', v, 'Demande ' + m.code); apresTerrain();
+          return (v.type_maintenance === 'VIDANGE' ? 'Demande ouverte, vidange pas encore enregistrée. ' : 'Demande ouverte, entretien pas encore enregistré. ') + etatEnvoi(msg);
+        }, 'Envoyer la demande');
+    },
+    vidange_faite: function (m) {
+      var jour = aujourdhui();
+      modale('Déclarer une vidange faite · ' + m.code, '<div class="mm-grille-form">' +
+        champ({ n: 'date_realisation', l: 'Date de la vidange', t: 'date', req: true, v: jour, max: jour }) +
+        champ({ n: 'compteur_km', l: 'Compteur au moment de la vidange', t: 'nombre', req: true, aide: 'Dernier relevé connu : ' + C.km(m.compteur_actuel_km) }) +
+        champ({ n: 'photo_compteur', l: 'Photo du compteur', t: 'fichier', req: true, large: true, accept: 'image/*', capture: true }) +
+        champ({ n: 'observations', l: 'Observations (garage, huile, remarque)', t: 'textarea' }) + '</div>' +
+        '<p class="mm-note">Un responsable contrôle ensuite la déclaration. L\'échéance de vidange est mise à jour après ce contrôle.</p>',
+        async function (v) {
+          if (!v.date_realisation || v.date_realisation > jour) throw new Error('Indiquez la date de la vidange (pas dans le futur).');
+          if (!C.estNombre(v.compteur_km) || Number(v.compteur_km) <= 0) throw new Error('Indiquez le compteur au moment de la vidange.');
+          if (!v.photo_compteur) throw new Error('La photo du compteur est obligatoire.');
+          var blob = await compresser(v.photo_compteur);
+          var msg = await mettreEnFile('VIDANGE_FAITE', { moto_id: m.id, date_realisation: v.date_realisation, compteur_km: v.compteur_km, observations: v.observations || '' }, 'Vidange faite ' + m.code,
+            [{ champ: 'photo_compteur_path', blob: blob, moto_id: m.id, categorie: 'photo', extension: extension(blob, v.photo_compteur.name) }]);
+          apresTerrain();
+          return 'Vidange déclarée faite : en attente du contrôle d\'un responsable. ' + etatEnvoi(msg);
+        }, 'Déclarer la vidange faite');
     }
   };
   async function confirmerEtat(x, pourCompte) {
@@ -1445,12 +1489,29 @@
     try { carbRes = await chargerCarburant(); } catch (e) { carbErr = messageErreur(e); }
     majIndicateurCarburant();
     var decisionsBm = peut('maintenance_autoriser') ? await lireTable('moto_v_decisions_bm', function (x) { return x.eq('statut', 'EN_ATTENTE'); }).catch(function () { return []; }) : [];
+    /* AFLP FLEET 23 : vidanges à 100 km ou moins (utilisateur de la moto, chef de zone, ABM, BM) et
+       demandes d'entretien restées ouvertes plus de 48 h (BM, ABM, logistique). */
+    var voitVidanges = ['BM', 'ABM', 'ZONE', 'LOGISTIQUE'].indexOf(S.classe) >= 0;
+    var vidanges = voitVidanges ? C.alertesVidange(ech) : [];
+    var voitRetards = peut('maintenance_autoriser') || peut('maintenance_preparer');
+    var retards = voitRetards ? C.demandesEnRetard(await lireTable('moto_maintenances', function (x) { return x.in('statut', ['DEMANDEE', 'TERMINEE']).order('demande_at', { ascending: true }).limit(300); }).catch(function () { return []; })) : [];
     vue().innerHTML = '<div class="mm-entete"><div><h1>Pilotage de la flotte</h1><p>Indicateurs calculés côté serveur sur les données réelles saisies.</p></div>' +
       (peut('exports') ? '<button type="button" class="mm-btn mm-primaire" id="pilExport">Exporter Excel</button>' : '') + '</div>' + bandeauHorsLigne() +
       (avert ? '<div class="mm-bandeau mm-info">' + esc(avert) + '</div>' : '') + sectionCarburant(carbRes, carbErr) +
       (peut('maintenance_autoriser') ? '<section class="mm-bloc' + (decisionsBm.length ? ' mm-bloc-alerte' : '') + '"><h2>Décisions de dépense à prendre (' + decisionsBm.length + ')</h2>' +
         (decisionsBm.length ? '<p>' + esc(decisionsBm.length) + ' demande(s) de dépense d\'entretien ou de réparation attendent votre autorisation individuelle.</p>' : '<p>Aucune demande de dépense en attente.</p>') +
         '<a class="mm-btn mm-primaire mm-petit" href="#/maintenance/decisions">Ouvrir « Décisions à prendre »</a></section>' : '') +
+      (voitRetards ? '<section class="mm-bloc' + (retards.length ? ' mm-bloc-alerte' : '') + '"><h2>Demandes d\'entretien ouvertes depuis plus de 48 h (' + retards.length + ')</h2>' +
+        tableau(['Moto', 'Type', 'Situation', 'Depuis', ''], retards.map(function (x) {
+          return [esc(codeMoto(x.moto_id)), esc(C.libelle(x.type_maintenance)),
+            x.statut === 'DEMANDEE' ? badgeFile('DEPASSEE', 'Demande ouverte, travaux non enregistrés') : badgeFile('A_CONTROLER', 'Déclarée faite, contrôle à faire'),
+            esc(C.dateHeureFr(x.statut === 'DEMANDEE' ? x.demande_at : x.termine_at)), '<a class="mm-btn mm-secondaire mm-petit" href="#/moto/' + esc(x.moto_id) + '">Ouvrir</a>'];
+        }), 'Aucune demande d\'entretien en attente depuis plus de 48 h.') +
+        '<p class="mm-note">Une demande ouverte n\'enregistre pas les travaux. Traitez-la dans l\'espace <a class="mm-lien" href="#/maintenance">Maintenance</a> : autoriser, programmer, contrôler ou annuler.</p></section>' : '') +
+      (voitVidanges ? '<section class="mm-bloc' + (vidanges.length ? ' mm-bloc-alerte' : '') + '"><h2>Vidanges à ' + C.SEUIL_ALERTE_VIDANGE_KM + ' km ou moins (' + vidanges.length + ')</h2>' +
+        tableau(['Moto', 'Compteur', 'Prochaine vidange', 'Situation', ''], vidanges.map(function (e) {
+          return [esc(e.code), esc(C.km(e.compteur_actuel_km)), esc(C.km(e.prochaine_km)), badgeFile(Number(e.km_restants) <= 0 ? 'DEPASSEE' : 'PROCHE', C.texteVidange(e)), '<a class="mm-btn mm-secondaire mm-petit" href="#/moto/' + esc(e.moto_id) + '">Ouvrir</a>'];
+        }), 'Aucune moto à moins de ' + C.SEUIL_ALERTE_VIDANGE_KM + ' km de sa vidange.') + '</section>' : '') +
       (peut('exceptions') || peut('coordination') ? '<section class="mm-bloc mm-bloc-alerte"><h2>Exceptions à traiter (' + exceptions.length + ')</h2>' + tableau(['Exception', 'Moto', 'Détail', ''], exceptions.map(function (x) {
         return [badge(x.gravite === 1 ? 'CRITIQUE' : x.gravite === 2 ? 'MAJEURE' : 'MINEURE', x.type), esc(x.moto), esc(x.detail), x.moto_id ? '<a class="mm-btn mm-secondaire mm-petit" href="#/moto/' + esc(x.moto_id) + '">Ouvrir</a>' : '<a class="mm-btn mm-secondaire mm-petit" href="#/coordination">Coordination</a>'];
       }), 'Aucune exception : les opérations normales ne demandent pas votre validation.') + '<p class="mm-note">Seules les exceptions remontent ici : moto dangereuse ou immobilisée, réparation en retard, inspection manquante, dépense à autoriser, anomalie récurrente, risque d\'interruption.</p></section>' : '') +

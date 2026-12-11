@@ -323,7 +323,7 @@
   /* -- 10. File hors connexion : planification et application ------------ */
   var MAX_TENTATIVES = 5;
   var TYPES_HORS_LIGNE = ['RELEVE_KM', 'CONTROLE_DEPART', 'CARBURANT', 'INCIDENT', 'DOTATION_CONFIRMER', 'MAINTENANCE_DEMANDE', 'FORMATION',
-                          'INSPECTION_MENSUELLE', 'ACTION_SIGNALER', 'DEPENSE', 'MISSION_DEPART', 'MISSION_ARRIVEE'];
+                          'INSPECTION_MENSUELLE', 'ACTION_SIGNALER', 'DEPENSE', 'MISSION_DEPART', 'MISSION_ARRIVEE', 'VIDANGE_FAITE'];
   function delaiReprise(tentatives) { return Math.min(30 * 60000, 15000 * Math.pow(2, Math.max(0, tentatives - 1))); }
   function operationsEligibles(ops, maintenant, limite) {
     var t = maintenant || Date.now();
@@ -473,12 +473,35 @@
       out.push({ gravite: 1, type: 'Risque d\'interruption AFLP', moto: '—', detail: indispo + ' moto(s) active(s) sur ' + actives.length + ' ne peuvent pas circuler' });
     return out.sort(function (a, b) { return a.gravite - b.gravite; });
   }
+  /* AFLP FLEET 23 (décision du BM du 11/12/2026) : alerte quand une moto est à 100 km ou moins
+     de sa prochaine vidange, et demandes d'entretien restées ouvertes plus de 48 h. */
+  var SEUIL_ALERTE_VIDANGE_KM = 100, DELAI_DEMANDE_OUVERTE_H = 48;
+  function alertesVidange(echeances, seuilKm) {
+    var s = seuilKm == null ? SEUIL_ALERTE_VIDANGE_KM : seuilKm;
+    return (echeances || []).filter(function (e) {
+      return e && e.regle === 'VIDANGE' && e.km_restants != null && e.km_restants !== '' && isFinite(Number(e.km_restants)) && Number(e.km_restants) <= s;
+    }).sort(function (a, b) { return Number(a.km_restants) - Number(b.km_restants); });
+  }
+  function texteVidange(e) {
+    var r = Math.round(Number(e.km_restants));
+    return r > 0 ? 'Vidange dans ' + km(r) + ' (prochaine à ' + km(e.prochaine_km) + ').'
+      : r === 0 ? 'Vidange à faire maintenant (prévue à ' + km(e.prochaine_km) + ').'
+      : 'Vidange dépassée de ' + km(-r) + ' (prévue à ' + km(e.prochaine_km) + ').';
+  }
+  function demandesEnRetard(maintenances, maintenantMs, heures) {
+    var t = maintenantMs || Date.now(), lim = t - 3600000 * (heures == null ? DELAI_DEMANDE_OUVERTE_H : heures);
+    return (maintenances || []).filter(function (x) {
+      var depuis = x.statut === 'DEMANDEE' ? x.demande_at : x.statut === 'TERMINEE' ? x.termine_at : null;
+      return depuis && Date.parse(depuis) < lim;
+    }).sort(function (a, b) { return Date.parse(a.statut === 'DEMANDEE' ? a.demande_at : a.termine_at) - Date.parse(b.statut === 'DEMANDEE' ? b.demande_at : b.termine_at); });
+  }
   function libelleNiveau(n) { return { ZONE: 'Chef de zone', COORDINATION: 'Coordinateur logistique', INDEPENDANTE: 'Contrôle indépendant' }[n] || n; }
 
   return {
     classeDepuisProfil: classeDepuisProfil, ETAT_REMISE: ETAT_REMISE, INSPECTION_MENSUELLE: INSPECTION_MENSUELLE, listeControle: listeControle,
     fenetreInspection: fenetreInspection, phaseDuMois: phaseDuMois, couvertureInspections: couvertureInspections, resolutionActions: resolutionActions,
     situationMoto: situationMoto, exceptionsDirection: exceptionsDirection, libelleNiveau: libelleNiveau,
+    SEUIL_ALERTE_VIDANGE_KM: SEUIL_ALERTE_VIDANGE_KM, DELAI_DEMANDE_OUVERTE_H: DELAI_DEMANDE_OUVERTE_H, alertesVidange: alertesVidange, texteVidange: texteVidange, demandesEnRetard: demandesEnRetard,
     ND: ND, CLASSES: CLASSES, DROITS: DROITS, classeDepuisRole: classeDepuisRole, peut: peut, libelle: libelle,
     fcfa: fcfa, km: km, l100: l100, pct: pct, dateFr: dateFr, dateHeureFr: dateHeureFr, nombreSaisi: nombreSaisi, estNombre: estNombre,
     consoPleinAPlein: consoPleinAPlein, statutAlerte: statutAlerte, rapprochement: rapprochement, disponibilite: disponibilite, coutKm: coutKm,
