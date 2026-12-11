@@ -1,4 +1,23 @@
--- Le Branch Manager peut valider un contour qu’il a tracé. Les contrôles et le journal existants restent actifs.
+-- Exception ciblée : aucune autorisation sans configuration privée par environnement.
+CREATE TABLE IF NOT EXISTS private.plot_map_self_validator (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  user_id uuid NOT NULL
+);
+REVOKE ALL ON private.plot_map_self_validator FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.plot_map_peut_valider_son_trace() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'private', 'pg_temp'
+AS $allow$
+  SELECT auth.uid() IS NOT NULL
+    AND coalesce(private.plot_map_classe() = 'BM', false)
+    AND EXISTS (
+      SELECT 1 FROM private.plot_map_self_validator s
+      WHERE s.singleton AND s.user_id = auth.uid()
+    )
+$allow$;
+REVOKE ALL ON FUNCTION public.plot_map_peut_valider_son_trace() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.plot_map_peut_valider_son_trace() TO authenticated;
+
 CREATE OR REPLACE FUNCTION public.plot_map_decider(p_geometry uuid, p_decision text, p_commentaire text DEFAULT NULL::text, p_version integer DEFAULT NULL::integer, p_exception boolean DEFAULT false)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -15,7 +34,7 @@ begin
   -- pour la compatibilité des téléphones, mais n'a plus d'effet (toujours enregistré à faux).
   if not private.plot_map_peut_valider_contour() then
     raise exception 'Seuls le Branch Manager et son suppléant désigné valident les contours.' using errcode = 'PM001'; end if;
-  if v.created_by = auth.uid() and not (v_classe = 'BM' and p_decision = 'VALIDER') then raise exception 'Vous ne pouvez pas décider sur votre propre tracé : il revient à l''autre validateur (Branch Manager ou suppléant).' using errcode = 'PM001'; end if;
+  if v.created_by = auth.uid() and not (p_decision = 'VALIDER' and public.plot_map_peut_valider_son_trace()) then raise exception 'Vous ne pouvez pas décider sur votre propre tracé : il revient à l''autre validateur (Branch Manager ou suppléant).' using errcode = 'PM001'; end if;
   if v.status <> 'SOUMIS' then raise exception 'Ce contour n''est plus en attente de décision (statut %).', v.status using errcode = 'PM409'; end if;
   if p_version is not null and p_version <> v.row_version then raise exception 'Le contour a changé depuis votre lecture : rechargez la page.' using errcode = 'PM409'; end if;
   if p_decision = 'A_CORRIGER' then
