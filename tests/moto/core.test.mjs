@@ -221,3 +221,29 @@ test('Aptitude (migration 10) : aperçu calculé comme le serveur, jamais favora
   for (const k of ['BM', 'ABM', 'ZONE', 'LOGISTIQUE']) assert.equal(C.peut(k, 'contre_visite'), true, k);
   for (const k of ['UNITE', 'FINANCE', 'DIRECTION']) assert.equal(C.peut(k, 'contre_visite'), false, k);
 });
+
+test('AFLP FLEET 23 : alerte vidange à 100 km ou moins, la plus urgente d\'abord', () => {
+  assert.equal(C.SEUIL_ALERTE_VIDANGE_KM, 100);
+  const ech = [
+    { moto_id: 'a', regle: 'VIDANGE', km_restants: 150, prochaine_km: 1150 },
+    { moto_id: 'b', regle: 'VIDANGE', km_restants: 100, prochaine_km: 2100 },
+    { moto_id: 'c', regle: 'VIDANGE', km_restants: -9, prochaine_km: 1557 },
+    { moto_id: 'd', regle: 'PNEUMATIQUE', km_restants: 10, prochaine_km: 900 },
+    { moto_id: 'e', regle: 'VIDANGE', km_restants: null, prochaine_km: null }];
+  assert.deepEqual(C.alertesVidange(ech).map(e => e.moto_id), ['c', 'b'], '100 km inclus, 150 km exclu, autre règle et échéance inconnue exclues');
+  assert.equal(C.texteVidange({ km_restants: 80, prochaine_km: 2538 }), 'Vidange dans 80 km (prochaine à 2 538 km).');
+  assert.equal(C.texteVidange({ km_restants: -9, prochaine_km: 1557 }), 'Vidange dépassée de 9 km (prévue à 1 557 km).');
+  assert.equal(C.texteVidange({ km_restants: 0, prochaine_km: 1557 }), 'Vidange à faire maintenant (prévue à 1 557 km).');
+});
+
+test('AFLP FLEET 23 : demandes ouvertes depuis plus de 48 h, et déclarations non contrôlées', () => {
+  const t = Date.parse('2026-12-11T12:00:00Z');
+  const m = [
+    { id: '1', statut: 'DEMANDEE', demande_at: '2026-12-09T11:00:00Z' },
+    { id: '2', statut: 'DEMANDEE', demande_at: '2026-12-09T13:00:00Z' },
+    { id: '3', statut: 'TERMINEE', demande_at: '2026-12-01T00:00:00Z', termine_at: '2026-12-08T00:00:00Z' },
+    { id: '4', statut: 'TERMINEE', demande_at: '2026-12-01T00:00:00Z', termine_at: '2026-12-11T00:00:00Z' },
+    { id: '5', statut: 'CONTROLEE', demande_at: '2026-11-01T00:00:00Z' }];
+  assert.deepEqual(C.demandesEnRetard(m, t).map(x => x.id), ['3', '1'], '49 h retenue, 47 h non ; une déclaration compte depuis sa saisie');
+  assert.ok(C.TYPES_HORS_LIGNE.includes('VIDANGE_FAITE'), 'la déclaration de vidange fonctionne sans réseau');
+});
