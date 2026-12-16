@@ -1,0 +1,40 @@
+/* Field Operations Monitoring — pages Supervision et Information (16/12/2026). */
+:root{--fom-vert:#053B23;--fom-vert2:#0B6B3A;--fom-fond:#F5F4F0;--fom-encre:#1B1D1C;--fom-gris:#5A5C5B;--fom-ligne:#D9D7D0;--fom-alerte:#9A4A00;--fom-alerte-fond:#FFF1DE;--fom-ok-fond:#E3F2E8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--fom-fond);color:var(--fom-encre);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+.fom-entete{background:var(--fom-vert);color:#fff;padding:14px 16px}
+.fom-entete h1{margin:0;font:700 22px/1.2 Archivo,system-ui,sans-serif}
+.fom-entete p{margin:4px 0 0;color:#D6E8DC;font-size:14px}
+.fom-entete a{color:#fff}
+.fom-page{max-width:1240px;margin:0 auto;padding:16px}
+.fom-bloc{background:#fff;border:1px solid var(--fom-ligne);border-radius:10px;padding:16px;margin-bottom:16px}
+.fom-bloc h2{margin:0 0 10px;font:700 18px/1.25 Archivo,system-ui,sans-serif}
+.fom-note{color:var(--fom-gris);font-size:14px}
+.fom-bandeau{border-radius:8px;padding:12px 14px;margin-bottom:16px}
+.fom-bandeau.inactif{background:var(--fom-alerte-fond);color:#5A2D00}
+.fom-bandeau.actif{background:var(--fom-ok-fond);color:#063A1F}
+.fom-onglets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
+.fom-onglets button{min-height:44px;padding:8px 14px;border:1px solid var(--fom-ligne);background:#fff;color:var(--fom-encre);border-radius:8px;font:600 15px system-ui,sans-serif;cursor:pointer}
+.fom-onglets button[aria-selected=true]{background:var(--fom-vert);border-color:var(--fom-vert);color:#fff}
+.fom-champs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;margin-bottom:12px}
+.fom-champs label{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:600}
+input,select,textarea{font:16px system-ui,sans-serif;min-height:44px;padding:8px 10px;border:1px solid #9C9A93;border-radius:8px;background:#fff;color:var(--fom-encre)}
+.fom-btn{min-height:44px;padding:8px 16px;border:0;border-radius:8px;background:var(--fom-vert2);color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer}
+.fom-btn.second{background:#fff;color:var(--fom-vert);border:1px solid var(--fom-vert)}
+.fom-btn.danger{background:#8A1F11}
+.fom-btn:disabled{opacity:.6;cursor:wait}
+:focus-visible{outline:3px solid #E0A100;outline-offset:2px}
+.fom-msg{margin:8px 0 0;font-size:14px}
+.fom-msg.err{color:#8A1F11}.fom-msg.ok{color:#0B6B3A}
+.fom-carte{height:min(60vh,520px);border-radius:8px;border:1px solid var(--fom-ligne)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--fom-ligne);vertical-align:top}
+th{background:#F0EFEA;font-weight:600}
+.puce{display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:12px;font-size:13px;background:var(--fom-alerte-fond);color:#5A2D00}
+.puce.neutre{background:#ECEBE6;color:#333}
+.villages{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:6px;max-height:260px;overflow:auto;border:1px solid var(--fom-ligne);border-radius:8px;padding:8px}
+.villages label{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:400}
+.villages input{min-height:auto;width:20px;height:20px}
+.fom-refus{padding:24px;text-align:center}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--fom-ligne)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--fom-gris)}.stack td:empty{display:none}}
