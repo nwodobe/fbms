@@ -87,3 +87,13 @@ FBMS_PLAYWRIGHT_MODULE=C:/Dev/fbms/node_modules/playwright node tests/field-ops-
 - **Chef de zone (Zonal Head)** : migration `02_chefs_de_zone.sql`. Il planifie et annule les missions des agents des clusters de sa zone (`profils.zone` → `aflp_clusters.zone_code`), et voit carte, écarts, historique et rapports de ces seuls agents. Ses consultations sont journalisées.
 - **Inchangé** : activation de la collecte (Branch Manager seul), désactivation, conservation et journal des consultations (BM et ABM). L'onglet « Activation et journal » n'est pas affiché au chef de zone.
 - Banc SQL : 71/71 (16 cas chef de zone). Banc navigateur : 20/20.
+
+## Missions issues de Fleet AFLP (16/12/2026, décision du Branch Manager)
+
+- La mission que l'agent déclare dans Fleet AFLP au départ de la moto crée **automatiquement** sa mission de suivi du jour (`04_missions_fleet.sql`, déclencheur sur `moto_missions`). Plus de double saisie.
+- Villages reconnus dans la destination saisie (accents et ponctuation ignorés). Sur les 189 missions Fleet existantes, 135 contiennent au moins un village du référentiel ; les autres vont en ville, au garage ou à la station : la mission est créée sans village prévu, les points sont enregistrés sans écart « village non constaté ».
+- Un second départ le même jour, ou une mission déjà planifiée par le BM, l'ABM ou le chef de zone, est **complété**, jamais remplacé. Une mission Fleet annulée est retirée ; si plus aucune ne reste, la mission de suivi est annulée.
+- Fleet n'est jamais bloqué : toute erreur du déclencheur est journalisée (`MISSION_FLEET_ERREUR`) et le départ moto passe.
+- Limite voulue par la décision : un agent qui ne déclare pas sa mission dans Fleet n'est pas suivi, sauf si son chef de zone la planifie.
+- Le téléphone relit l'état au plus toutes les 2 minutes quand il n'a pas de mission, pour prendre en compte un départ Fleet récent.
+- Banc SQL : 84/84 (13 cas Fleet).

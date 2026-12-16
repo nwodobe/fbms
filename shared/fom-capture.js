@@ -135,7 +135,13 @@
   function capturer(evenement, activiteType, villageId) {
     if (inerte || !uid) return Promise.resolve(null);
     var m = missionDuJour();
-    if (!m) return Promise.resolve(null);
+    if (!m) {
+      // La mission peut venir d'être créée par un départ Fleet AFLP : relire l'état
+      // (au plus une fois toutes les 2 minutes) avant de conclure qu'il n'y en a pas.
+      var lu = lire(CLE_ETAT + uid, null);
+      if (!enLigne() || (lu && lu.lu_le && Date.now() - lu.lu_le < 120000)) return Promise.resolve(null);
+      return rafraichirEtat().then(function () { return missionDuJour() ? capturer(evenement, activiteType, villageId) : null; });
+    }
     if (evenement === 'OUVERTURE') {
       var derniere = lire(CLE_OUVERTURE + uid, 0);
       if (Date.now() - derniere < OUVERTURE_INTERVALLE_MS) return Promise.resolve(null);
@@ -240,7 +246,7 @@
   }
 
   var API = {
-    version: '20261216-fom-1',
+    version: '20261216-fom-fleet-1',
     /** À appeler après une activité enregistrée EN LIGNE (les opérations hors ligne sont captées seules). */
     activite: function (type, villageId) {
       var t = String(type || '').toUpperCase().replace(/[^A-Z_]/g, '').slice(0, 40);
