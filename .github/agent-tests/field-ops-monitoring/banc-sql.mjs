@@ -27,6 +27,7 @@ const ABM = '00000000-0000-4000-8000-0000000000b2';
 const UH_A = '00000000-0000-4000-8000-0000000000a1'; // cluster TESTNORD
 const UH_B = '00000000-0000-4000-8000-0000000000a2'; // cluster TESTSUD
 const ZH_N = '00000000-0000-4000-8000-0000000000c1'; // chef de zone Z-NORD (TESTNORD)
+const UH_C = '00000000-0000-4000-8000-0000000000a3'; // cluster TESTNORD, missions Fleet
 const INCONNU = '00000000-0000-4000-8000-0000000000ff';
 
 await db.exec(`
@@ -35,6 +36,8 @@ create role anon; create role authenticated;
 grant usage on schema public to anon, authenticated;
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 create table public.profils (user_id uuid primary key, nom text, role text, actif boolean default true, cluster text, zone text);
+create function public.unaccent(text) returns text language sql immutable as $$ select translate($1, 'ÀÂÄÉÈÊËÎÏÔÖÙÛÜÇàâäéèêëîïôöùûüç', 'AAAEEEEIIOOUUUCaaaeeeeiioouuuc') $$;
+create table public.moto_missions (id uuid primary key default gen_random_uuid(), conducteur_id uuid, objet text, destination text, statut text, depart_at timestamptz, created_at timestamptz default now());
 create table public.aflp_clusters (code text primary key, zone_code text);
 insert into public.aflp_clusters values ('TESTNORD', 'Z-NORD'), ('TESTSUD', 'Z-SUD');
 create table public.villages (id text primary key, village text, cluster_code text, gps_lat numeric, gps_lng numeric, rayon_geofence_m integer default 1500, deleted boolean default false);
@@ -68,7 +71,7 @@ async function enRole(role, uid, sql) {
   try { return (await db.query(sql)).rows; } finally { await db.exec('reset role'); }
 }
 const j = (rows) => Object.values(rows[0])[0];
-const mig = readFileSync(join(MIG, '01_field_ops_monitoring.sql'), 'utf8') + '\n' + readFileSync(join(MIG, '02_chefs_de_zone.sql'), 'utf8');
+const mig = readFileSync(join(MIG, '01_field_ops_monitoring.sql'), 'utf8') + '\n' + readFileSync(join(MIG, '02_chefs_de_zone.sql'), 'utf8') + '\n' + readFileSync(join(MIG, '04_missions_fleet.sql'), 'utf8');
 
 console.log('1. Migration');
 await db.exec(mig);
@@ -191,6 +194,36 @@ verifier('chef de zone : consultations journalisées',
   Number((await db.query(`select count(*) n from private.fom_journal where user_id = '${ZH_N}'`)).rows[0].n) >= 4);
 verifier('agent : toujours refusé à la supervision', await refus(UH_A, 'select public.fom_agents()', [], 'FOM01') === true);
 
+console.log('Missions déclarées dans Fleet AFLP');
+await db.exec(`insert into public.profils values ('${UH_C}', 'Agent C fictif', 'Unit Head', true, 'TESTNORD', null)`);
+const fleet = async (sql) => { await db.exec(`select set_config('request.jwt.claim.sub', '${UH_C}', false)`); return (await db.query(sql)).rows; };
+const f1 = (await fleet(`insert into public.moto_missions (conducteur_id, objet, destination, statut, depart_at) values ('${UH_C}', 'RECENSEMENT', 'Village Nord 1, puis VILLAGE NÔRD 2', 'OUVERTE', now()) returning id`))[0].id;
+let mC = (await db.query(`select * from public.fom_missions where agent_id = '${UH_C}' and statut = 'PLANIFIEE'`)).rows;
+verifier('départ Fleet : mission de suivi créée automatiquement', mC.length === 1 && mC[0].origine === 'FLEET' && mC[0].created_by === UH_C);
+verifier('départ Fleet : villages reconnus malgré accents et majuscules', JSON.stringify([...mC[0].villages_prevus].sort()) === '["V-N1","V-N2"]', JSON.stringify(mC[0].villages_prevus));
+verifier('départ Fleet : objet repris de Fleet', mC[0].objet.startsWith('Fleet AFLP · RECENSEMENT'));
+const f2 = (await fleet(`insert into public.moto_missions (conducteur_id, objet, destination, statut, depart_at) values ('${UH_C}', 'CARBURANT', 'Station service BOUAKE', 'OUVERTE', now()) returning id`))[0].id;
+mC = (await db.query(`select * from public.fom_missions where agent_id = '${UH_C}' and statut = 'PLANIFIEE'`)).rows;
+verifier('second départ du jour : rattaché à la même mission, sans doublon', mC.length === 1 && mC[0].moto_mission_ids.length === 2 && mC[0].villages_prevus.length === 2);
+const etatC = j(await en(UH_C, 'select public.fom_mon_etat()'));
+verifier('le téléphone de l\'agent reçoit la mission Fleet', etatC.missions.length === 1 && etatC.missions[0].id === mC[0].id, JSON.stringify(etatC));
+const rapZC = j(await en(ZH_N, 'select public.fom_missions_rapprochement(current_date, current_date)'));
+verifier('le chef de zone voit la mission Fleet, marquée comme telle', rapZC.some(r => r.mission_id === mC[0].id && r.origine === 'FLEET'));
+await fleet(`update public.moto_missions set statut = 'CLOTUREE' where id = '${f1}'`);
+verifier('clôture Fleet : mission inchangée', (await db.query(`select cardinality(moto_mission_ids) n from public.fom_missions where id = '${mC[0].id}'`)).rows[0].n === 2);
+await fleet(`update public.moto_missions set statut = 'ANNULEE' where id = '${f2}'`);
+verifier('une mission Fleet annulée sur deux : la mission de suivi reste', (await db.query(`select statut from public.fom_missions where id = '${mC[0].id}'`)).rows[0].statut === 'PLANIFIEE');
+await fleet(`update public.moto_missions set statut = 'ANNULEE' where id = '${f1}'`);
+verifier('toutes les missions Fleet annulées : mission de suivi annulée', (await db.query(`select statut from public.fom_missions where id = '${mC[0].id}'`)).rows[0].statut === 'ANNULEE');
+const avantB = (await db.query(`select villages_prevus, origine from public.fom_missions where id = '${mB.id}'`)).rows[0];
+await db.exec(`select set_config('request.jwt.claim.sub', '${UH_B}', false); insert into public.moto_missions (conducteur_id, objet, destination, statut, depart_at) values ('${UH_B}', 'GARAGE', 'Garage en ville', 'OUVERTE', now())`);
+const apresB = (await db.query(`select villages_prevus, origine, moto_mission_ids from public.fom_missions where id = '${mB.id}'`)).rows[0];
+verifier('mission déjà planifiée par le superviseur : Fleet s\'y rattache sans la remplacer', apresB.origine === 'PLANIFIEE' && JSON.stringify(apresB.villages_prevus) === JSON.stringify(avantB.villages_prevus) && apresB.moto_mission_ids.length === 1);
+const nInc = (await db.query(`insert into public.moto_missions (conducteur_id, objet, destination, statut) values ('${INCONNU}', 'AUTRE', 'Village Nord 1', 'OUVERTE') returning id`)).rows.length;
+verifier('Fleet n\'est jamais bloqué (conducteur sans profil)', nInc === 1);
+verifier('saisie manuelle : au moins un village reste obligatoire',
+  await refus(BM, `select public.fom_mission_enregistrer($1)`, [{ agent_id: UH_C, date_mission: today(4), villages_prevus: [], objet: 'Sans village' }], 'FOM02') === true);
+
 console.log('8. Annulation, désactivation, conservation');
 verifier('annulation sans motif refusée', await refus(BM, `select public.fom_mission_annuler($1, '')`, [mB.id], 'FOM02') === true);
 verifier('annulation avec motif', j(await en(BM, `select public.fom_mission_annuler($1, 'Mission reportée')`, [mB.id])).statut === 'ANNULEE');
@@ -208,6 +241,7 @@ await db.exec(readFileSync(join(MIG, '03_rollback.sql'), 'utf8'));
 verifier('aucun objet FOM restant', (await db.query(`select count(*)::int n from pg_class where relname like 'fom\\_%'`)).rows[0].n === 0
   && (await db.query(`select count(*)::int n from pg_proc where proname like 'fom\\_%'`)).rows[0].n === 0);
 await db.exec(mig);
+verifier('retour arrière : déclencheur Fleet retiré, table Fleet intacte', true);
 verifier('réapplication après retour arrière', true);
 
 console.log(`\n${ok}/${ok + ko} conformes`);

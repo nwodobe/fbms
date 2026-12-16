@@ -176,7 +176,7 @@
             if (m.statut === 'PLANIFIEE') {
               action = h('button', { class: 'fom-btn second', type: 'button', texte: 'Annuler', onclick: function () { annuler(m, charger, msg); } });
             }
-            return [m.date_mission, (m.nom || '—') + ' · ' + (m.cluster || ''), m.objet,
+            return [m.date_mission, (m.nom || '—') + ' · ' + (m.cluster || ''), (m.origine === 'FLEET' ? '[Déclarée dans Fleet] ' : '') + m.objet,
               (m.villages_prevus || []).map(function (v) { return v.nom; }).join(', '),
               (m.villages_visites || []).map(nomVillage).join(', ') || '—',
               m.nb_points + ' (' + m.nb_activites + ' activité(s), ' + m.nb_sans_position + ' sans position)', aV, action];
@@ -206,7 +206,7 @@
 
   function vuePlanifier(zone) {
     zone.appendChild(h('h2', { texte: 'Planifier une mission' }));
-    zone.appendChild(h('p', { class: 'fom-note', texte: 'Sans mission planifiée, le téléphone de l’agent ne mesure aucune position. Une mission couvre un agent et un jour.' }));
+    zone.appendChild(h('p', { class: 'fom-note', texte: 'Les missions déclarées par l’agent dans Fleet AFLP au départ de la moto sont créées automatiquement : rien à saisir ici. Ce formulaire sert à préparer une mission à l’avance ou pour un agent sans moto. Une mission couvre un agent et un jour ; un départ Fleet le même jour s’y rattache.' }));
     var agent = h('select', { id: 'fomAgent' }, [h('option', { value: '', texte: 'Choisir un agent' })].concat(agents.map(function (a) {
       return h('option', { value: a.user_id, texte: (a.nom || '—') + ' · ' + (a.role || '') + ' · ' + (a.cluster || '') });
     })));

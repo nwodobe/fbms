@@ -4,6 +4,11 @@
 -- exporter d'abord ce qui doit être conservé.
 -- =====================================================================
 begin;
+-- Migration 4 : le déclencheur vit sur une table Fleet qui, elle, reste.
+drop trigger if exists fom_depuis_fleet_trg on public.moto_missions;
+drop function if exists private.fom_depuis_fleet();
+drop function if exists private.fom_villages_depuis_texte(text, text);
+drop function if exists private.fom_normaliser(text);
 drop function if exists public.fom_purger();
 drop function if exists public.fom_journal_consultations(integer);
 drop function if exists public.fom_rapport(date, date);
