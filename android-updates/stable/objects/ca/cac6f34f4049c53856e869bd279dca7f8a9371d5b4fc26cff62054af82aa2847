@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#053B23">
+<title>Géolocalisation des missions · ANAGROCI</title>
+<link rel="icon" href="../assets/logo-pjs-mark.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=IBM+Plex+Sans:wght@400;600&display=swap">
+<link rel="stylesheet" href="./fom-commun.css?v=20261216-fom-1">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script defer src="../shared/auth-gate.js?v=20261111-offline-session-1" data-module="portail"></script>
+<script defer src="./fom-information.js?v=20261216-fom-1"></script>
+</head>
+<body>
+<header class="fom-entete">
+  <h1>Géolocalisation des missions professionnelles</h1>
+  <p>Ce que FBMS enregistre, quand, pourquoi, et qui peut le voir · <a href="./field-buying.html">Retour à FBMS</a></p>
+</header>
+<main class="fom-page">
+  <section class="fom-bloc" aria-labelledby="t1">
+    <h2 id="t1">En bref</h2>
+    <p>Pendant une <b>mission professionnelle autorisée</b>, FBMS enregistre la position de votre téléphone au moment où vous ouvrez l'application et à chaque activité que vous saisissez (achat, enrôlement, mouvement de sacs…). Le but est de vérifier que les villages prévus ont bien été visités, pas de vous suivre.</p>
+    <div id="fomEtatAgent" class="fom-bandeau inactif" role="status">Lecture de votre situation…</div>
+  </section>
+  <section class="fom-bloc" aria-labelledby="t2">
+    <h2 id="t2">Ce qui est enregistré</h2>
+    <ul>
+      <li>La date et l'heure, la latitude, la longitude et la précision annoncée par le téléphone.</li>
+      <li>Le type d'événement : ouverture de FBMS ou type d'activité saisie.</li>
+      <li>La distance au village prévu le plus proche, calculée par le serveur.</li>
+    </ul>
+    <p><b>Jamais</b> : pas de suivi continu, aucune position en dehors d'une mission, ni le soir ni le week-end sans mission. Pas de photo, de son, de contact ni de message.</p>
+  </section>
+  <section class="fom-bloc" aria-labelledby="t3">
+    <h2 id="t3">Si votre téléphone ne trouve pas de position</h2>
+    <p>Réseau absent, bâtiment, GPS coupé : FBMS note « position non disponible » et votre activité est enregistrée normalement. <b>Une absence de position n'est jamais considérée comme une preuve d'inactivité.</b> Un écart constaté donne lieu à un échange avec vous ; aucune décision n'est prise sur la seule base du GPS.</p>
+    <p>Sans réseau, les positions restent sur le téléphone et partent automatiquement au retour du réseau, avec leur heure d'origine.</p>
+  </section>
+  <section class="fom-bloc" aria-labelledby="t4">
+    <h2 id="t4">Qui peut voir ces données</h2>
+    <p>Le Branch Manager et l'Assistant Branch Manager, ainsi que le chef de zone pour les agents de sa zone. Vos collègues ne voient ni vos positions ni vos déplacements. Chaque consultation est enregistrée dans un journal. Vous pouvez consulter vos propres points ci-dessous et demander une correction au Branch Manager.</p>
+    <p>Durée de conservation proposée : 90 jours pour les positions détaillées, 12 mois pour les rapports de mission.</p>
+  </section>
+  <section class="fom-bloc" aria-labelledby="t5">
+    <h2 id="t5">Mes positions enregistrées (30 derniers jours)</h2>
+    <p id="fomAttente" class="fom-note"></p>
+    <div id="fomMesPoints"><p class="fom-note">Chargement…</p></div>
+  </section>
+</main>
+</body>
+</html>
