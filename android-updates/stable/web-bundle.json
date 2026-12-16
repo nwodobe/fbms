@@ -2,12 +2,12 @@
  "format": 2,
  "app_id": "ci.anagroci.fieldbuying",
  "channel": "stable",
- "sequence": 1797447057,
- "web_version": "2026.12.16-1850.7aa11a4",
- "git_commit": "7aa11a4a4e007bdbc24096652dc84566163dbfd5",
- "bundle_label": "7aa11a4",
- "published_at": "2026-12-16T18:52:41.361Z",
- "created_at": "2026-12-16T18:52:41.361Z",
+ "sequence": 1797448798,
+ "web_version": "2026.12.16-1919.c293500",
+ "git_commit": "c2935000a2f918b670860f37f1405da128a7add4",
+ "bundle_label": "c293500",
+ "published_at": "2026-12-16T19:20:17.289Z",
+ "created_at": "2026-12-16T19:20:17.289Z",
  "status": "published",
  "update_policy": "recommended",
  "release_notes": "",
@@ -374,8 +374,8 @@
    "size": 5906
   },
   "operations/field-buying.html": {
-   "sha256": "c1b741517e2269bcabc439f4b89bdd61b91cff198261f2c7de8b5c1e6e89a0f3",
-   "size": 5377
+   "sha256": "ee46600360f91fafd0764b7275cefe9124ff0207d217d6cb99d598a23d0edfb6",
+   "size": 5383
   },
   "operations/field-buying.js": {
    "sha256": "d03ce25bca3501d861294f374542cd28690ec69d25aa47e075781955a34dc98a",
@@ -394,12 +394,12 @@
    "size": 4173
   },
   "operations/fom-supervision.html": {
-   "sha256": "76e343adf437927204cfaf104b9dedc1af3204b8abce8c457e53114b7d1b1aa7",
-   "size": 1539
+   "sha256": "1ab8433497878f963d0d0799a4c4d2cf7e0eb81bdc532b3383769db1f8f68279",
+   "size": 1540
   },
   "operations/fom-supervision.js": {
-   "sha256": "2579b47be92be76c51ceec3bb480da5365547866bd282fbd1996dbec228f57d8",
-   "size": 28707
+   "sha256": "0f5bd98c31da5fda0747192d7cbcd3501ffef7ece2873c2af4745c9024e445f1",
+   "size": 28950
   },
   "operations/lba-purchase-ux-fix.js": {
    "sha256": "9b785f1ddf18c13b0d8bc2a207ada41efa56888c54946c0d7230794c7365e173",
@@ -774,8 +774,8 @@
    "size": 14953
   },
   "shared/fom-capture.js": {
-   "sha256": "1ff72786c8defa105c852527a13be4ecd245b8b0ba2336a8a8cb0399b52d1662",
-   "size": 11655
+   "sha256": "a877ac45449e95f8b0239925d1791cdda79536792278d417b14afcf6f7f4e622",
+   "size": 12096
   },
   "shared/geo-premium.css": {
    "sha256": "6cf304f217b6517a4e6d644cc2532a33f4a4d1aeb218bd05f75788aadbee4d38",

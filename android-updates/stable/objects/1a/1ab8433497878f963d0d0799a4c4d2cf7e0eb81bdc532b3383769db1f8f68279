@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#053B23">
+<title>Supervision des missions terrain · ANAGROCI</title>
+<link rel="icon" href="../assets/logo-pjs-mark.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=IBM+Plex+Sans:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css">
+<link rel="stylesheet" href="./fom-commun.css?v=20261216-fom-1">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script defer src="../shared/auth-gate.js?v=20261111-offline-session-1" data-module="portail"></script>
+<script defer src="./fom-supervision.js?v=20261216-fom-fleet-1"></script>
+</head>
+<body>
+<header class="fom-entete">
+  <h1>Supervision des missions terrain</h1>
+  <p>Field Operations Monitoring · réservé au Branch Manager, à l'Assistant Branch Manager et aux chefs de zone (pour leur zone) · chaque consultation est journalisée · <a href="./fom-information.html">Comment fonctionne la géolocalisation</a></p>
+</header>
+<main class="fom-page" id="fomRacine">
+  <p class="fom-note">Chargement…</p>
+</main>
+</body>
+</html>
