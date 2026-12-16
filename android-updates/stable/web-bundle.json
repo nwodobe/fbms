@@ -2,12 +2,12 @@
  "format": 2,
  "app_id": "ci.anagroci.fieldbuying",
  "channel": "stable",
- "sequence": 1797440688,
- "web_version": "2026.12.16-1704.2c8f4b8",
- "git_commit": "2c8f4b8a5f0c3d6c512aacfb2cc6ab88ffd40b5d",
- "bundle_label": "2c8f4b8",
- "published_at": "2026-12-16T17:07:55.148Z",
- "created_at": "2026-12-16T17:07:55.148Z",
+ "sequence": 1797447057,
+ "web_version": "2026.12.16-1850.7aa11a4",
+ "git_commit": "7aa11a4a4e007bdbc24096652dc84566163dbfd5",
+ "bundle_label": "7aa11a4",
+ "published_at": "2026-12-16T18:52:41.361Z",
+ "created_at": "2026-12-16T18:52:41.361Z",
  "status": "published",
  "update_policy": "recommended",
  "release_notes": "",
@@ -174,8 +174,8 @@
    "size": 15445
   },
   "fieldproof/index.html": {
-   "sha256": "57b294ebc7836a0fe54dbd046e96587cc57f8abf1096e80d9bd262d1520c21cf",
-   "size": 3862
+   "sha256": "afbf486631f5fec013de7f7d7e6f5f690a8e721bf42fa31e504c4de02492eb46",
+   "size": 3864
   },
   "fieldproof/portal-fieldproof.css": {
    "sha256": "7bdbbc2483f0f694ce4b393bccc1b00b1d12bc97662b092b103c61cf0965f6c0",
@@ -190,8 +190,8 @@
    "size": 23738
   },
   "index.html": {
-   "sha256": "6351b880513debc2cf10909181ef05630c03dd1ba25abc1b2ee4848b5b0a26fa",
-   "size": 12412
+   "sha256": "e109296f942eef13b289c1580daf67921c5d36d9781be3be857b06e62d17b118",
+   "size": 12414
   },
   "logistique.html": {
    "sha256": "f6353532588878f27849c0be8766f3adcc381fa161e21bbe2e4c0994959548b2",
@@ -214,8 +214,8 @@
    "size": 601
   },
   "moto/index.html": {
-   "sha256": "71fe35caa3451e91e5933b5be0cb6ec408ffad8f039cd4a4ea046de3e67e9a84",
-   "size": 3909
+   "sha256": "a2e6ea4ea0b5bbfb0da1dc65d6fe942bdf1ffd0fce16b9f33c7f98ca89fe3c76",
+   "size": 3911
   },
   "moto/moto-app.js": {
    "sha256": "4ec67eb343e26574324e7c319a91b7bf5ea86717b8169143fb7b5173998d0108",
@@ -294,8 +294,8 @@
    "size": 1742
   },
   "operations/aflp-data.html": {
-   "sha256": "2754958cec08b138870636cf514cdb9283d864e49cfc57c2be5fd63ac307cc5c",
-   "size": 2175
+   "sha256": "56c85b5e8b820059b95140e7c81b676bdb2237f0647213ff345f83842e1ae611",
+   "size": 2177
   },
   "operations/aflp-data.js": {
    "sha256": "41865de50c73e74fad8290c7f762c6c14e89e15bf7cd2c50841ec94062a9317b",
@@ -306,8 +306,8 @@
    "size": 8139
   },
   "operations/campaigns.html": {
-   "sha256": "8fa951c550f6f46be9e0437493e105e4b809348bb7623783e7f1edd32f65f653",
-   "size": 1752
+   "sha256": "55dd62919c1f16f9dc9c843092b8315e56b1ec97bb5061f7afd81e7cf3cfaf1a",
+   "size": 1754
   },
   "operations/campaigns.js": {
    "sha256": "cacf4d8dabcc8c9d2839f8a894284bfb16557da1e4ebf0cabbc7dc71b162881b",
@@ -346,8 +346,8 @@
    "size": 7584
   },
   "operations/fbms-unified-nav-v22.js": {
-   "sha256": "2b06f3706b4e58131d53376851c90ee9fdab975b7f55ba4e5ededb4460a6db49",
-   "size": 14133
+   "sha256": "9bee7d2f67e71ad3a77a0f8d203308369aca58044954bfa6e0e881f5306c4448",
+   "size": 14483
   },
   "operations/fbms-v23-visual.css": {
    "sha256": "ce5357de08ab1ae591bae32aefedb8b5a3832cae8ba55858029a11683081a5b9",
@@ -374,8 +374,8 @@
    "size": 5906
   },
   "operations/field-buying.html": {
-   "sha256": "c3888a89f28c1a9c3908e6f03660266e2374104f86473152184c626c498226b9",
-   "size": 5375
+   "sha256": "c1b741517e2269bcabc439f4b89bdd61b91cff198261f2c7de8b5c1e6e89a0f3",
+   "size": 5377
   },
   "operations/field-buying.js": {
    "sha256": "d03ce25bca3501d861294f374542cd28690ec69d25aa47e075781955a34dc98a",
@@ -386,20 +386,20 @@
    "size": 3643
   },
   "operations/fom-information.html": {
-   "sha256": "b37f2e94d8158d075f83040be07902dd0729cef6adfd5e3c4d69b624ec207453",
-   "size": 3677
+   "sha256": "cac6f34f4049c53856e869bd279dca7f8a9371d5b4fc26cff62054af82aa2847",
+   "size": 3720
   },
   "operations/fom-information.js": {
    "sha256": "81f83f01aec13070289ae8db6b1c22621ac240fc95054b150ba82a722034a9f7",
    "size": 4173
   },
   "operations/fom-supervision.html": {
-   "sha256": "0c4e804c0f0c13777bfe4c1949bcffd69a63059fcf38dceff721c69d471f7cb8",
-   "size": 1498
+   "sha256": "76e343adf437927204cfaf104b9dedc1af3204b8abce8c457e53114b7d1b1aa7",
+   "size": 1539
   },
   "operations/fom-supervision.js": {
-   "sha256": "19cfe3f15e1d3a48927579aa657a149cf3128b7725d03600958df1136bd04b70",
-   "size": 28117
+   "sha256": "2579b47be92be76c51ceec3bb480da5365547866bd282fbd1996dbec228f57d8",
+   "size": 28707
   },
   "operations/lba-purchase-ux-fix.js": {
    "sha256": "9b785f1ddf18c13b0d8bc2a207ada41efa56888c54946c0d7230794c7365e173",
@@ -458,8 +458,8 @@
    "size": 5986
   },
   "operations/procurement.html": {
-   "sha256": "eee343392beb6d71c8be45e4ff646a59afa9a417e7ba68db8eee93956f695012",
-   "size": 1974
+   "sha256": "8861926a04c6f6ead223cb4e87ec705f04be1a6d51a141bbba3fcb8957a0cd44",
+   "size": 1976
   },
   "operations/procurement.js": {
    "sha256": "2e9cfe8e54363fb1eb02d8f24ede4c683e6895ad0678eb7b59c124a21d3cfb1c",
@@ -486,8 +486,8 @@
    "size": 5329
   },
   "operations/reports.html": {
-   "sha256": "4e5049c490a3833e3e97bad45c7de3141ed943032e01225f819acbe9bae0f3ea",
-   "size": 5715
+   "sha256": "e8225f1452ada4330fc47b27abcc7f45bb06115c211a42a78252449654eb4e60",
+   "size": 5717
   },
   "operations/rt-farmer-rights.js": {
    "sha256": "3d5311ddbf35738077eeaf9d9b8c38f3d309985eacc72a68963686628b71dfaf",
@@ -514,8 +514,8 @@
    "size": 12262
   },
   "operations/traceability.html": {
-   "sha256": "71e5383a12efadf3ead0c8f9569c28eaaf56c4f924b5b8604df593a6be924e44",
-   "size": 3389
+   "sha256": "61740a6c848ad1e5f0478cd0f95f587a9b82f101629e7baabba586ff72889e31",
+   "size": 3391
   },
   "operations/warehouse-lot-origin.js": {
    "sha256": "19baa86dba65bad176cc61c38d1a706115967543cdcb3a4f2d749c08fe380888",
