@@ -2,7 +2,8 @@
  * Field Operations Monitoring — tableau de bord de supervision (16/12/2026).
  *
  * Toutes les données viennent de fonctions serveur qui vérifient le rôle
- * (Branch Manager / Assistant Branch Manager) et journalisent la consultation.
+ * (Branch Manager / Assistant Branch Manager ; chef de zone limité aux clusters de sa
+ * zone depuis la migration 2) et journalisent la consultation.
  * Le contrôle fait ici n'est qu'un confort d'affichage : il ne protège rien.
  *
  * Règle d'affichage : une absence de position n'est jamais présentée comme
@@ -12,6 +13,7 @@
   'use strict';
   var doc = global.document;
   var SUPERVISEURS = ['Branch Manager', 'Assistant Branch Manager'];
+  var CHEFS_DE_ZONE = ['Zonal Head', 'Chef de Zone'];
   var LIBELLES = {
     MISSION_SANS_ACTIVITE_ENREGISTREE: 'Mission sans activité enregistrée',
     VILLAGE_PREVU_NON_CONSTATE: 'Village prévu non constaté',
@@ -380,16 +382,22 @@
     profil = auth && auth.profile;
     racine = doc.getElementById('fomRacine');
     racine.textContent = '';
-    if (!profil || SUPERVISEURS.indexOf(profil.role) < 0) {
+    var chefZone = !!profil && CHEFS_DE_ZONE.indexOf(profil.role) >= 0;
+    if (!profil || (SUPERVISEURS.indexOf(profil.role) < 0 && !chefZone)) {
       racine.appendChild(h('div', { class: 'fom-bloc fom-refus' }, [
         h('h2', { texte: 'Accès réservé' }),
-        h('p', { texte: 'Ce tableau de bord est réservé au Branch Manager et à l’Assistant Branch Manager.' }),
+        h('p', { texte: 'Ce tableau de bord est réservé au Branch Manager, à l’Assistant Branch Manager et aux chefs de zone.' }),
         h('p', {}, [h('a', { href: './fom-information.html', texte: 'Voir comment fonctionne la géolocalisation des missions' })])]));
       return;
     }
     sb = global.supabase.createClient(global.ANAGROCI_SUPABASE_URL, global.ANAGROCI_SUPABASE_ANON);
     zoneEtat = blocEtat();
     racine.appendChild(zoneEtat);
+    // Chef de zone : activation, conservation et journal restent au BM et à l'ABM (le serveur refuse aussi).
+    if (chefZone) {
+      ONGLETS = ONGLETS.filter(function (o) { return o[0] !== 'parametres'; });
+      racine.appendChild(h('p', { class: 'fom-note', texte: 'Vous voyez et planifiez les missions des agents de votre zone uniquement.' }));
+    }
     var nav = h('div', { class: 'fom-onglets', role: 'tablist', 'aria-label': 'Sections' }, ONGLETS.map(function (o) {
       return h('button', { type: 'button', role: 'tab', 'data-o': o[0], texte: o[1], onclick: function () { location.hash = o[0]; } });
     }));

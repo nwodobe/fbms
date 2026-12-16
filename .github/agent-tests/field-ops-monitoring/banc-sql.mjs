@@ -26,6 +26,7 @@ const BM = '00000000-0000-4000-8000-0000000000b1';
 const ABM = '00000000-0000-4000-8000-0000000000b2';
 const UH_A = '00000000-0000-4000-8000-0000000000a1'; // cluster TESTNORD
 const UH_B = '00000000-0000-4000-8000-0000000000a2'; // cluster TESTSUD
+const ZH_N = '00000000-0000-4000-8000-0000000000c1'; // chef de zone Z-NORD (TESTNORD)
 const INCONNU = '00000000-0000-4000-8000-0000000000ff';
 
 await db.exec(`
@@ -33,13 +34,16 @@ create schema auth;
 create role anon; create role authenticated;
 grant usage on schema public to anon, authenticated;
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-create table public.profils (user_id uuid primary key, nom text, role text, actif boolean default true, cluster text);
+create table public.profils (user_id uuid primary key, nom text, role text, actif boolean default true, cluster text, zone text);
+create table public.aflp_clusters (code text primary key, zone_code text);
+insert into public.aflp_clusters values ('TESTNORD', 'Z-NORD'), ('TESTSUD', 'Z-SUD');
 create table public.villages (id text primary key, village text, cluster_code text, gps_lat numeric, gps_lng numeric, rayon_geofence_m integer default 1500, deleted boolean default false);
 insert into public.profils values
   ('${BM}', 'BM fictif', 'Branch Manager', true, null),
   ('${ABM}', 'ABM fictif', 'Assistant Branch Manager', true, null),
   ('${UH_A}', 'Agent A fictif', 'Unit Head', true, 'TESTNORD'),
   ('${UH_B}', 'Agent B fictif', 'Unit Head', true, 'TESTSUD');
+insert into public.profils (user_id, nom, role, actif, zone) values ('${ZH_N}', 'Chef de zone fictif', 'Zonal Head', true, 'Z-NORD');
 insert into public.villages values
   ('V-N1', 'Village Nord 1', 'TESTNORD', 7.5000, -5.0000, 1500, false),
   ('V-N2', 'Village Nord 2', 'TESTNORD', 7.6000, -5.1000, 1500, false),
@@ -64,7 +68,7 @@ async function enRole(role, uid, sql) {
   try { return (await db.query(sql)).rows; } finally { await db.exec('reset role'); }
 }
 const j = (rows) => Object.values(rows[0])[0];
-const mig = readFileSync(join(MIG, '01_field_ops_monitoring.sql'), 'utf8');
+const mig = readFileSync(join(MIG, '01_field_ops_monitoring.sql'), 'utf8') + '\n' + readFileSync(join(MIG, '02_chefs_de_zone.sql'), 'utf8');
 
 console.log('1. Migration');
 await db.exec(mig);
@@ -159,6 +163,33 @@ const rapport = j(await en(BM, 'select public.fom_rapport(current_date - 1, curr
 const lA = rapport.find(r => r.agent_id === UH_A);
 verifier('rapport : 2 missions, 3 villages prévus, 1 constaté pour A', lA.missions === 2 && lA.villages_prevus === 3 && lA.villages_constates === 1, JSON.stringify(lA));
 verifier('période de plus de 92 jours refusée', await refus(BM, 'select public.fom_rapport(current_date - 200, current_date)', [], 'FOM02') === true);
+
+console.log('Chef de zone');
+const agZ = j(await en(ZH_N, 'select public.fom_agents()'));
+verifier('chef de zone : ne voit que les agents de sa zone', agZ.length === 1 && agZ[0].user_id === UH_A, JSON.stringify(agZ));
+const mZ = j(await en(ZH_N, `select public.fom_mission_enregistrer($1)`, [{ agent_id: UH_A, date_mission: today(2), villages_prevus: ['V-N1'], objet: 'Mission du chef de zone' }]));
+verifier('chef de zone : planifie une mission pour un agent de sa zone', mZ.statut === 'PLANIFIEE' && mZ.created_by === ZH_N);
+verifier('chef de zone : refus pour un agent hors zone',
+  await refus(ZH_N, `select public.fom_mission_enregistrer($1)`, [{ agent_id: UH_B, date_mission: today(2), villages_prevus: ['V-S1'], objet: 'Hors zone' }], 'FOM01') === true);
+verifier('chef de zone : refus d\'un village hors zone',
+  await refus(ZH_N, `select public.fom_mission_enregistrer($1)`, [{ agent_id: UH_A, date_mission: today(3), villages_prevus: ['V-S1'], objet: 'Village sud' }], 'FOM01') === true);
+const posZ = j(await en(ZH_N, 'select public.fom_dernieres_positions()'));
+verifier('chef de zone : positions limitées à sa zone', posZ.every(r => r.cluster === 'TESTNORD'), JSON.stringify(posZ.map(r => r.cluster)));
+const rapZ = j(await en(ZH_N, 'select public.fom_missions_rapprochement(current_date - 1, current_date + 5)'));
+verifier('chef de zone : missions limitées à sa zone', rapZ.length > 0 && rapZ.every(r => r.agent_id === UH_A), JSON.stringify(rapZ.map(r => r.agent_id)));
+verifier('chef de zone : historique d\'un agent hors zone refusé',
+  await refus(ZH_N, 'select public.fom_historique_agent($1, current_date - 1, current_date)', [UH_B], 'FOM01') === true);
+const rptZ = j(await en(ZH_N, 'select public.fom_rapport(current_date - 1, current_date + 5)'));
+verifier('chef de zone : rapport limité à sa zone', rptZ.every(r => r.agent_id === UH_A), JSON.stringify(rptZ));
+verifier('chef de zone : ne peut pas activer la collecte', await refus(ZH_N, `select public.fom_activer(array['TESTNORD'], 'Référence fictive')`, [], 'FOM01') === true);
+verifier('chef de zone : ne peut pas désactiver', await refus(ZH_N, `select public.fom_desactiver('test')`, [], 'FOM01') === true);
+verifier('chef de zone : pas de purge', await refus(ZH_N, 'select public.fom_purger()', [], 'FOM01') === true);
+verifier('chef de zone : pas de journal des consultations', await refus(ZH_N, 'select public.fom_journal_consultations(30)', [], 'FOM01') === true);
+verifier('chef de zone : annule une mission de sa zone', j(await en(ZH_N, 'select public.fom_mission_annuler($1, $2)', [mZ.id, 'Erreur de date'])).statut === 'ANNULEE');
+verifier('chef de zone : ne peut pas annuler une mission hors zone', await refus(ZH_N, 'select public.fom_mission_annuler($1, $2)', [mB.id, 'Test hors zone'], 'FOM02') === true);
+verifier('chef de zone : consultations journalisées',
+  Number((await db.query(`select count(*) n from private.fom_journal where user_id = '${ZH_N}'`)).rows[0].n) >= 4);
+verifier('agent : toujours refusé à la supervision', await refus(UH_A, 'select public.fom_agents()', [], 'FOM01') === true);
 
 console.log('8. Annulation, désactivation, conservation');
 verifier('annulation sans motif refusée', await refus(BM, `select public.fom_mission_annuler($1, '')`, [mB.id], 'FOM02') === true);

@@ -49,6 +49,9 @@ var MENU=[
   ['Carte des parcelles','Plot map','field-buying.html#parcelles/pilotage'],
   ['Alertes terrain','Field alerts','field-buying.html#command'],
   ['Mises à jour des téléphones','Phone updates','field-buying.html#mises-a-jour'],
+  /* Field Operations Monitoring (16/12/2026) : visible seulement du BM, de l'ABM et du chef de zone ;
+     la page et chaque fonction serveur refusent aussi tout autre rôle. */
+  ['Supervision des missions (GPS)','Field mission supervision (GPS)','fom-supervision.html'],
   ['Rapports et exports','Reports & export','reports.html'],
   ['AFLP DATA','AFLP DATA','aflp-data.html'],
   ['Campagnes','Campaigns','campaigns.html'],
@@ -140,6 +143,7 @@ function render(){
     if(x[3]==='document'&&r==='RO')return;
     if(x[0]==='Comptes et rôles'&&r!=='BM')return;
     if(x[0]==='Campagnes'&&r!=='BM'&&r!=='ABM')return;
+    if(x[2]==='fom-supervision.html'&&r!=='BM'&&r!=='ABM'&&r!=='ZH')return;
     if(s.id==='E3'&&(x[0]==='Achats RCN')&&r==='FIN')return;
     var label=en?x[1]:x[0],href=hrefInApp(x[2]),absolute=new URL(href,global.location.href);
     var selected=file===absolute.pathname.split('/').pop()&&global.location.hash===absolute.hash;

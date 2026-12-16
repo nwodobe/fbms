@@ -31,10 +31,11 @@ const LEAFLET = process.env.LEAFLET_DIR || 'C:/Dev/fbms-officiel/android/.vendor
 
 const LARGEURS = [{ nom: '390', width: 390, height: 844 }, { nom: '768', width: 768, height: 1024 }, { nom: '1440', width: 1440, height: 900 }];
 const uid = n => '00000000-0000-4000-9400-' + String(n).padStart(12, '0');
-const U = { BM: uid(1), ABM: uid(2), AG: uid(3) };
+const U = { BM: uid(1), ABM: uid(2), AG: uid(3), ZH: uid(5) };
 const PROFILS = {
   BM: { user_id: U.BM, nom: 'BM FICTIF', role: 'Branch Manager', actif: true },
   ABM: { user_id: U.ABM, nom: 'ABM FICTIF', role: 'Assistant Branch Manager', actif: true },
+  ZH: { user_id: U.ZH, nom: 'CHEF DE ZONE FICTIF', role: 'Zonal Head', actif: true, zone: 'GBEKE_1' },
   AG: { user_id: U.AG, nom: 'AGENT FICTIF', role: 'Unit Head', actif: true, cluster: 'TESTNORD' }
 };
 const MISSION = uid(100);
@@ -316,6 +317,18 @@ try {
       [pc, pm, pp, pr, pa].join(' | '));
     await ctx.close();
   }
+  { // Chef de zone : missions et planification, pas d'onglet d'activation
+    const etat = etatServeur();
+    const { ctx, page } = await contexte(navigateur, etat, PROFILS.ZH, { largeur: { width: 390, height: 844 } });
+    await page.goto(BASE + '/operations/fom-supervision.html#planifier');
+    await page.getByText('Vous voyez et planifiez les missions des agents de votre zone uniquement.').waitFor();
+    await page.locator('#fomAgent').waitFor();
+    assert.equal(await page.getByRole('tab', { name: 'Activation et journal' }).count(), 0);
+    assert.equal(await page.getByRole('tab', { name: 'Planifier' }).count(), 1);
+    assert.deepEqual(etat.erreurs, []);
+    noter('chef de zone : planification ouverte, onglet d\'activation absent', await capture(page, 'zh-planifier'));
+    await ctx.close();
+  }
   { // ABM : peut désactiver, pas activer
     const etat = etatServeur();
     const { ctx, page } = await contexte(navigateur, etat, PROFILS.ABM);
@@ -323,6 +336,18 @@ try {
     await page.getByRole('button', { name: 'Désactiver toute la collecte' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Activer la collecte pour ces clusters' }).isDisabled(), true);
     noter('ABM : bouton d\'activation désactivé, désactivation possible', await capture(page, 'abm-activation'));
+    await ctx.close();
+  }
+
+  /* ================================================================ MENU MODULES */
+  for (const [cle, attendu] of [['BM', 1], ['ABM', 1], ['ZH', 1], ['AG', 0]]) {
+    const etat = etatServeur();
+    const { ctx, page } = await contexte(navigateur, etat, PROFILS[cle], { largeur: { width: 1440, height: 900 } });
+    await page.goto(BASE + '/operations/reports.html');
+    await page.waitForFunction(() => document.querySelector('.fbms-v22-main.active'));
+    const n = await page.locator('a.fbms-v22-action[href$="fom-supervision.html"]').count();
+    assert.equal(n, attendu, cle + ' : entrée « Supervision des missions (GPS) »');
+    noter('menu Modules ' + cle + ' : entrée supervision ' + (attendu ? 'visible' : 'absente'), await capture(page, 'menu-' + cle));
     await ctx.close();
   }
 
