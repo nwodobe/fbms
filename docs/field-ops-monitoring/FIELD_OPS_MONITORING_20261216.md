@@ -80,3 +80,10 @@ Operations Monitoring » (géolocalisation des activités pendant une mission au
 node .github/agent-tests/field-ops-monitoring/banc-sql.mjs
 FBMS_PLAYWRIGHT_MODULE=C:/Dev/fbms/node_modules/playwright node tests/field-ops-monitoring/fom-ui.mjs
 ```
+
+## Chefs de zone et menu Modules (16/12/2026, demande du Branch Manager)
+
+- **Menu « Modules » → Pilotage & administration → « Supervision des missions (GPS) »** : l'entrée n'apparaît que pour le Branch Manager, l'Assistant Branch Manager et les chefs de zone. Le menu n'est qu'un confort : la page et chaque fonction serveur vérifient le rôle.
+- **Chef de zone (Zonal Head)** : migration `02_chefs_de_zone.sql`. Il planifie et annule les missions des agents des clusters de sa zone (`profils.zone` → `aflp_clusters.zone_code`), et voit carte, écarts, historique et rapports de ces seuls agents. Ses consultations sont journalisées.
+- **Inchangé** : activation de la collecte (Branch Manager seul), désactivation, conservation et journal des consultations (BM et ABM). L'onglet « Activation et journal » n'est pas affiché au chef de zone.
+- Banc SQL : 71/71 (16 cas chef de zone). Banc navigateur : 20/20.
