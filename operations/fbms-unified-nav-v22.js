@@ -153,6 +153,13 @@ function render(){
    });
    // Specialized apps retain their original route logic and permissions,
    // but their native *navigation bar* is hidden: route links live here.
+   // Libellé lu par un lecteur d'écran : on écarte les pastilles décoratives
+   // (aria-hidden), sinon « M » + « Mes motos » donnait « MMes motos ».
+   var libelleVisible=function(a){
+     var c=a.cloneNode(true);
+     Array.prototype.forEach.call(c.querySelectorAll('[aria-hidden="true"]'),function(n){n.parentNode.removeChild(n);});
+     return c.textContent.replace(/\s+/g,' ').trim();
+   };
    var special=s.id==='E0'?'#motoNav':s.id==='E2'?'nav.fp-nav':null;
    if(special && ((s.id==='E0'&&/\/moto\//.test(global.location.pathname)) ||
                  (s.id==='E2'&&/\/fieldproof\//.test(global.location.pathname)))){
@@ -162,7 +169,7 @@ function render(){
          var item=global.location.pathname+a.getAttribute('href');
          var selected=a.getAttribute('href')===global.location.hash;
          block+='<a class="fbms-v22-action'+(selected?' selected':'')+
-           '" href="'+esc(item)+'">'+esc(a.textContent.replace(/\s+/g,' ').trim())+'</a>';
+           '" href="'+esc(item)+'">'+esc(libelleVisible(a))+'</a>';
        });
      }
    }
