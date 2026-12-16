@@ -1713,6 +1713,7 @@ function openFarmerForm(prefill, editId) {
             if (!res) return;
             msg.className = 'ops-ok-text';
             auditLog(editRow ? 'producteur_modifie' : 'producteur_cree', res.id + ' · ' + name);
+            if (global.FBMS_FOM) global.FBMS_FOM.activite(editRow ? 'FARMER_UPDATE' : 'FARMER_ENROLL', vid);
             msg.textContent = (editRow ? 'Producteur modifié : ' : 'Producteur créé : ') + name + ' — Opérationnel ✓ · Passport ' + res.pct + ' %' +
               (res.plot ? ' · parcelle enregistrée.' : ' · parcelle à compléter après campagne.') +
               (res.plotError ? ' (parcelle non enregistrée : ' + res.plotError + ')' : '') +
@@ -3093,6 +3094,7 @@ function openBuyForm(farmerId) {
         if (r.error) { msg.className = 'ops-danger-text'; msg.textContent = r.error.message; return; }
         msg.className = 'ops-ok-text';
         msg.textContent = 'Achat enregistré : ' + num(net) + ' kg · ' + money(montant) + '. Statut « ' + statutValidation + ' ».';
+        if (global.FBMS_FOM) global.FBMS_FOM.activite('FIELD_PURCHASE_CREATE', row.village_id);
         FBStore.invalidate('base');
         setTimeout(function () { closeForm(); render(); }, 1000);
       }).catch(function (err) {
