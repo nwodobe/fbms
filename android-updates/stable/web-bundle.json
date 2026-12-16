@@ -2,15 +2,15 @@
  "format": 2,
  "app_id": "ci.anagroci.fieldbuying",
  "channel": "stable",
- "sequence": 1796213125,
- "web_version": "2026.12.02-1205.5b85ee6",
- "git_commit": "5b85ee6e96d06954f31f4fa1db4c67a13cc1d7aa",
- "bundle_label": "5b85ee6",
- "published_at": "2026-12-02T12:08:23.256Z",
- "created_at": "2026-12-02T12:08:23.256Z",
+ "sequence": 1797440688,
+ "web_version": "2026.12.16-1704.2c8f4b8",
+ "git_commit": "2c8f4b8a5f0c3d6c512aacfb2cc6ab88ffd40b5d",
+ "bundle_label": "2c8f4b8",
+ "published_at": "2026-12-16T17:07:55.148Z",
+ "created_at": "2026-12-16T17:07:55.148Z",
  "status": "published",
  "update_policy": "recommended",
- "release_notes": "AFLP FLEET : modifier affectations et documents de moto, rubrique Permis de conduire (PR #389)",
+ "release_notes": "",
  "rollback_of": null,
  "min_native_version_code": 3,
  "native": {
@@ -18,7 +18,7 @@
   "latest_version_name": "1.4.3",
   "procedure": "Nouvel APK : demander le fichier signé au Branch Manager (canal interne), vérifier l’empreinte du certificat dans « Version et mises à jour », synchroniser jusqu’à 0 opération en attente, puis installer PAR-DESSUS l’application existante (ne jamais désinstaller)."
  },
- "supabase_compat": "20261123100100",
+ "supabase_compat": "20261211100100",
  "queue_schema": "anagroci_ops_offline@1+aflp_farmer_registry_db@1+aflp_plot_map_db@1",
  "required_vendor": [
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js",
@@ -214,12 +214,12 @@
    "size": 601
   },
   "moto/index.html": {
-   "sha256": "360ba4540583d0d2dd84b6a824d68bbcfccbafeec29f34d3473f62a7d24bba25",
-   "size": 3915
+   "sha256": "71fe35caa3451e91e5933b5be0cb6ec408ffad8f039cd4a4ea046de3e67e9a84",
+   "size": 3909
   },
   "moto/moto-app.js": {
-   "sha256": "2e800fd0407cb206c9336f24825cf979bd8540d22e17951b50846d311cabb7bc",
-   "size": 222668
+   "sha256": "4ec67eb343e26574324e7c319a91b7bf5ea86717b8169143fb7b5173998d0108",
+   "size": 229622
   },
   "moto/moto-carburant-previsionnel.js": {
    "sha256": "f27fcc7f3a0cde6b616b96269077101eebf3fddaa027b7b78cb177cadc2c838e",
@@ -230,8 +230,8 @@
    "size": 10786
   },
   "moto/moto-core.js": {
-   "sha256": "bc5653e9b12beea0152beb1495c4051900043ccac684fea35c43f4cf14b2b4e5",
-   "size": 37503
+   "sha256": "45c0ccb0c800916d85c33c340e163a76a65b5af522e48cbbe62788332365d98d",
+   "size": 39303
   },
   "moto/moto-formation.js": {
    "sha256": "552c115fe1cf0cc1974238c58ec3e562a627360e198f5aa12465cf2e1dcdd2aa",
@@ -374,12 +374,32 @@
    "size": 5906
   },
   "operations/field-buying.html": {
-   "sha256": "eb6be8c2c7f0e72c3e7aa57ac2a8ab9e617e57ff7bdf8e5139af789b567c64ac",
-   "size": 5308
+   "sha256": "c3888a89f28c1a9c3908e6f03660266e2374104f86473152184c626c498226b9",
+   "size": 5375
   },
   "operations/field-buying.js": {
-   "sha256": "05a2629d7169753a3b54fa2e4576eeb8a2819432d0b76b7fb89ad94b23f92ac6",
-   "size": 392376
+   "sha256": "d03ce25bca3501d861294f374542cd28690ec69d25aa47e075781955a34dc98a",
+   "size": 392581
+  },
+  "operations/fom-commun.css": {
+   "sha256": "33ce061c05b665913eb8324810c064085c2789ae580fccd22f59b2b9fbb52510",
+   "size": 3643
+  },
+  "operations/fom-information.html": {
+   "sha256": "b37f2e94d8158d075f83040be07902dd0729cef6adfd5e3c4d69b624ec207453",
+   "size": 3677
+  },
+  "operations/fom-information.js": {
+   "sha256": "81f83f01aec13070289ae8db6b1c22621ac240fc95054b150ba82a722034a9f7",
+   "size": 4173
+  },
+  "operations/fom-supervision.html": {
+   "sha256": "0c4e804c0f0c13777bfe4c1949bcffd69a63059fcf38dceff721c69d471f7cb8",
+   "size": 1498
+  },
+  "operations/fom-supervision.js": {
+   "sha256": "19cfe3f15e1d3a48927579aa657a149cf3128b7725d03600958df1136bd04b70",
+   "size": 28117
   },
   "operations/lba-purchase-ux-fix.js": {
    "sha256": "9b785f1ddf18c13b0d8bc2a207ada41efa56888c54946c0d7230794c7365e173",
@@ -422,12 +442,12 @@
    "size": 12611
   },
   "operations/parcelles.css": {
-   "sha256": "cfa44560d2ca0f4adada6d6c94fa9c788af55fb288258546c84210017239e141",
-   "size": 17464
+   "sha256": "2d8a7ac68fd1c884ccd1ff2b49b75ffd11589c73552d11a164a8352fd5d30cfe",
+   "size": 18233
   },
   "operations/parcelles.js": {
-   "sha256": "4aef64a3f72f8d89e6281ab5e4517914e3cccd9b17cb7718f3f0c59e99c06184",
-   "size": 145488
+   "sha256": "e71f03e97507687a048e1afa1e0f9ebc568fd809f11a18717fd9464eeb445835",
+   "size": 165083
   },
   "operations/pjs-export.js": {
    "sha256": "3bfba74f7ce5501d585c1253cb158e81e3867087046f16299dc58b0138fbca76",
@@ -753,6 +773,10 @@
    "sha256": "ba3840365d57e99b294accfa375c6280610a0c8c8d144d208d05bd02d43f1b99",
    "size": 14953
   },
+  "shared/fom-capture.js": {
+   "sha256": "1ff72786c8defa105c852527a13be4ecd245b8b0ba2336a8a8cb0399b52d1662",
+   "size": 11655
+  },
   "shared/geo-premium.css": {
    "sha256": "6cf304f217b6517a4e6d644cc2532a33f4a4d1aeb218bd05f75788aadbee4d38",
    "size": 4396
@@ -786,8 +810,8 @@
    "size": 18360
   },
   "shared/parcelles-coeur.js": {
-   "sha256": "40c453fdc003fdec437737aae078b9a2b6fef516f339762b5f02a640290bd40f",
-   "size": 17577
+   "sha256": "31651886587ae74f00bf3fff8c5c7d56b35bbddef50e098f888c18fa7fc8330c",
+   "size": 19805
   },
   "shared/parcelles-hors-ligne.js": {
    "sha256": "9d0e8837c015c1fe4b602a9ead84431502c38b3eaa1fe8c304c4a401e1610d23",
