@@ -68,7 +68,14 @@
     /* -- État local de la mission ouverte -------------------------------------- */
     async function missionLocale() { var r = await OFF.relire('mission_ouverte'); return r && r.valeur ? r.valeur : null; }
     function memoriserMission(m) { return OFF.memoriser('mission_ouverte', m); }
-    async function derniereArriveeLocale(motoId) { var r = await OFF.relire('mission_dernier_km:' + motoId); return r && r.valeur != null ? Number(r.valeur) : null; }
+    /* Dernière arrivée ENCORE EN FILE sur l'appareil. Une fois l'arrivée reçue, seul le compteur du serveur
+       compte : il peut avoir été corrigé (faute de frappe), l'appareil ne doit pas garder l'ancienne valeur. */
+    async function derniereArriveeLocale(motoId) {
+      var kms = (await OFF.lister()).filter(function (o) {
+        return o.type === 'MISSION_ARRIVEE' && o.moto_id === motoId && ['SYNCHRONISE', 'REJETE'].indexOf(o.statut) < 0;
+      }).map(function (o) { return Number(o.payload && o.payload.compteur_km); }).filter(isFinite);
+      return kms.length ? Math.max.apply(null, kms) : null;
+    }
     async function missionOuverte() {
       var loc = await missionLocale(), srv = null;
       try {
@@ -287,7 +294,7 @@
         } else {
           p.mission_id = mission.id;
           await OFF.ajouter('MISSION_ARRIVEE', p, { libelle: 'Fin de mission ' + m.code, fichiers: fichiers });
-          await memoriserMission(null); OFF.memoriser('mission_dernier_km:' + m.id, compteur);
+          await memoriserMission(null);
         }
         var r = {}; try { r = await OFF.synchroniser(S.sb); } catch (e) {}
         URL.revokeObjectURL(url);
