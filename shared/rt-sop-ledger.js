@@ -49,6 +49,57 @@
     }
     return out;
   }
+  /* Déclarations historiques : une ligne d'achat n'est pas une preuve de décaissement.
+     Pas de nom utilisé comme clé, pas de zéro si lecture incomplète ou périmètre absent. */
+  function declaredCash(advances, purchases, scope) {
+    scope = scope || {};
+    var rows = Object.create(null), ids = Object.create(null), locals = Object.create(null);
+    var anomalies = [], excluded = 0, orphan = 0, invalid = 0, duplicates = 0;
+    var complete = scope.complete === true && !!scope.campaignId;
+    function excludedStatus(r, kind) {
+      return kind === 'ACHAT' ? (purchaseState(r) === 'REJECTED' || /^(REJETEE|ANNULEE|CANCELLED|REJECTED)$/.test(status(r.statut_validation)))
+        : /^(ANNULE|ANNULEE|REJETE|REJETEE|VOID|CANCELLED)$/.test(status(r.statut));
+    }
+    function safeAmount(v) {
+      if (v == null || String(v).trim() === '' || typeof v === 'boolean') return null;
+      var x = Number(v); return Number.isSafeInteger(x) && x >= 0 ? x : null;
+    }
+    function accept(r, kind) {
+      if (!r || !r.campaign_id || !scope.campaignId) { orphan++; return; }
+      if (r.campaign_id !== scope.campaignId) { excluded++; return; }
+      if (scope.rtId && r.rt_id !== scope.rtId) { excluded++; return; }
+      if (excludedStatus(r, kind)) return;
+      if (!r.rt_id || !r.id) { orphan++; return; }
+      var key = kind + ':' + r.id, local = r.local_id ? kind + ':' + r.local_id : null;
+      var value = safeAmount(r.montant);
+      var fingerprint = JSON.stringify([r.rt_id, r.campaign_id, value, r.local_id || '', r.statut, r.statut_validation, r.rejet]);
+      var old = ids[key] || (local && locals[local]);
+      if (old) {
+        duplicates++;
+        if (old.key !== key || old.fingerprint !== fingerprint) { old.conflict = true; anomalies.push('Doublon à vérifier : ' + kind); }
+        return;
+      }
+      var entry = { key:key, fingerprint:fingerprint, value:value, raw:r, kind:kind };
+      ids[key] = entry; if (local) locals[local] = entry;
+    }
+    (advances || []).forEach(function(r){accept(r,'AVANCE');});
+    (purchases || []).forEach(function(r){accept(r,'ACHAT');});
+    Object.keys(ids).forEach(function(k) {
+      var e=ids[k], r=e.raw;
+      var v=rows[r.rt_id] || (rows[r.rt_id]={rtId:r.rt_id,nom:r.rt_nom||'',cluster:r.cluster||'',advances:0,purchases:0,advanceCount:0,purchaseCount:0,valid:true});
+      if (e.conflict || e.value == null) { invalid++; v.valid=false; return; }
+      if (e.kind==='AVANCE') { v.advances+=e.value; v.advanceCount++; }
+      else { v.purchases+=e.value; v.purchaseCount++; }
+    });
+    var list=Object.keys(rows).sort().map(function(k){
+      var v=rows[k]; if (!complete || !v.valid) {v.advances=null;v.purchases=null;} return v;
+    });
+    var totalKnown=complete && !orphan && !invalid;
+    return {rows:list,advanceRecorded:totalKnown?list.reduce(function(n,v){return n+v.advances;},0):null,
+      purchaseRecorded:totalKnown?list.reduce(function(n,v){return n+v.purchases;},0):null,
+      fundingConfirmed:null,paymentsConfirmed:null,refundsConfirmed:null,cashBalance:null,
+      missingEvidence:true,complete:totalKnown,orphans:orphan,invalid:invalid,duplicates:duplicates,excluded:excluded,anomalies:anomalies};
+  }
   function rcnStock(purchasedKg, releasedBevKg, receivedGrnKg) {
     var purchased = amount(purchasedKg), bev = amount(releasedBevKg);
     return { rtKg: purchased - bev, inTransitKg: bev,
@@ -59,5 +110,5 @@
     return { emptyBags: r - u, fullAtRtBags: u - d, underRtResponsibilityBags: r - d };
   }
   return { purchaseState: purchaseState, fundingConfirmed: fundingConfirmed,
-    summarizeCash: summarizeCash, rcnStock: rcnStock, juteBalance: juteBalance };
+    summarizeCash: summarizeCash, declaredCash: declaredCash, rcnStock: rcnStock, juteBalance: juteBalance };
 });
