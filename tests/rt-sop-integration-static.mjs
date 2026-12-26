@@ -5,10 +5,11 @@ const html = fs.readFileSync(new URL('../operations/field-buying.html', import.m
 const helper = fs.readFileSync(new URL('../shared/rt-sop-ledger.js', import.meta.url), 'utf8');
 assert.ok(html.includes('rt-sop-ledger.js'), 'SOP module must be loaded');
 assert.ok(html.indexOf('rt-sop-ledger.js') < html.indexOf('field-buying.js'), 'SOP module must load before Field Buying');
-assert.ok(fb.includes('ANAGROCI_RT_SOP.summarizeCash'), 'SOP helper must be used in Caisse display');
+assert.ok(fb.includes('sop.declaredCash(data.avances,data.achats'), 'SOP declaration helper must be used in Caisse display');
 assert.ok(fb.includes('validated_by,validated_at'), 'UH validation evidence must be selected');
 assert.ok(fb.includes('Avances enregistrées') && fb.includes('non vérifiée'), 'Recorded advances must not be labelled confirmed');
 assert.ok(fb.includes('Achats en attente'), 'Unverified purchases must be visible');
-assert.ok(fb.includes('Balance opérationnelle indicative par RT'), 'Historical balance must be clearly provisional');
+assert.ok(fb.includes('Solde financier RT') && fb.includes('aucun solde officiel certifiable'), 'Historical balance must remain unknown without proof');
+assert.ok(fb.includes('campaign_id') && fb.includes('cashAuditData()'), 'Audit must scope by campaign without changing historical write guard');
 assert.ok(!/\.insert\(|\.upsert\(|\.update\(/.test(helper), 'SOP read-only helper must not write to database');
 console.log('RT-SOP integration: static checks passed');
