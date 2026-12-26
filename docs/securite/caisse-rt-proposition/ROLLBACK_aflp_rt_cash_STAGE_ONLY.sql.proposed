@@ -1,0 +1,11 @@
+-- Operational rollback: disable the UI staging flag first; revoke EXECUTE for mutation.
+-- Facts, signatures, evidence and existing mirrored advances remain. Never delete actual cash history.
+begin;
+revoke execute on function public.aflp_rt_cash_record(uuid,text,text,numeric,date,text,uuid,uuid) from authenticated;
+revoke execute on function public.aflp_rt_cash_mark_paper(uuid,text,uuid) from authenticated;
+commit;
+-- Empty staging removal only (run separately, never on populated production):
+-- DO $$ BEGIN IF EXISTS(SELECT 1 FROM public.aflp_rt_cash_events) OR EXISTS(SELECT 1 FROM public.aflp_rt_cash_paper)
+-- OR EXISTS(SELECT 1 FROM public.aflp_rt_cash_evidence) OR EXISTS(SELECT 1 FROM public.aflp_rt_cash_opening)
+-- THEN RAISE EXCEPTION 'Journal populated: keep audit history'; END IF; END $$;
+-- Any schema removal needs human approval. No production cleanup script provided.

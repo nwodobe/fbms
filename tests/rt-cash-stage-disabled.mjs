@@ -1,0 +1,10 @@
+import fs from 'node:fs';import assert from 'node:assert/strict';
+const read=p=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const html=read('operations/field-buying.html'),nav=read('operations/fbms-unified-nav-v22.js'),js=read('operations/field-buying.js'),mod=read('operations/rt-cash-operations.js');
+assert.ok(html.includes('rt-cash-operations.js')&&!html.includes('ANAGROCI_RT_CASH_STAGE'));
+assert.ok(js.includes('global.ANAGROCI_RT_CASH_STAGE===true')&&!js.includes('global.ANAGROCI_RT_CASH_STAGE=true'));
+assert.ok(js.includes('cashAuditData().then')&&js.includes('signature papier RT complémentaire'));
+assert.ok(nav.indexOf('Caisse & avances')<nav.indexOf('Achats RCN'));
+assert.ok(mod.includes("p_attested=true")&&mod.includes('sans vérification automatique')&&mod.includes('Hors connexion : aucune écriture ni confirmation envoyée'));
+assert.ok(!mod.includes('supabase.co')&&!mod.includes('localStorage')&&!mod.includes('indexedDB'));
+console.log('Caisse RT: 6 garde-fous statiques OK; écriture non activée par défaut.');

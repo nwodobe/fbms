@@ -674,7 +674,7 @@ function cashAuditView(data, rtId) {
     kpis([
       ['Avances enregistrées',value(report.advanceRecorded),'remise effective non vérifiée'],
       ['Achats saisis',value(report.purchaseRecorded),'non rejetés · paiement non vérifié'],
-      ['Avances réellement remises','Non renseigné','preuve Finance et RT absente du registre'],
+      ['Avances réellement remises','Non renseigné','justificatif Finance non établi ; signature papier RT complémentaire'],
       ['Achats réellement payés','Non renseigné','preuve de paiement non disponible'],
       ['Fonds restitués','Non renseigné','registre des restitutions absent'],
       ['Solde financier RT','Non renseigné','aucun solde officiel certifiable'],
@@ -4866,6 +4866,13 @@ function openBagAllocation() {
 /* --------------------------------------------------------------- Caisse & Avances */
 
 function renderCash() {
+  /* Explicit opt-in for isolated staging only. Do not enable in production until evidence intake and guard review. */
+  if(global.ANAGROCI_RT_CASH_STAGE===true&&global.ANAGROCI_RT_CASH_OPERATIONS){
+    return global.ANAGROCI_RT_CASH_OPERATIONS.render({
+      campaignId:campId(),role:currentRole(),client:client,paint:paint,head:head,
+      online:function(){return !(global.ANAGROCI_OFFLINE&&!global.ANAGROCI_OFFLINE.isOnline());}
+    });
+  }
   var title='Caisse & Avances', subtitle='Avances, achats, preuves et solde financier RT.';
   paint(head(title,subtitle)+skeletonPage(5));
   return cashAuditData().then(function(data){paint(head(title,subtitle)+cashAuditView(data,null));cashAuditBind(data,null);});

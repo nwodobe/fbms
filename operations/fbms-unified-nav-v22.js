@@ -37,8 +37,8 @@ var MENU=[
   ['Missions terrain','Field missions','../moto/index.html','external'],
   ['Observatoire agronomique (pilote)','Agronomic observatory (pilot)','field-buying.html#observatoire']]},
  {id:'E3',fr:'Achats & comptes RT',en:'Buying & RT accounts',icon:'▣',items:[
-  ['Achats RCN','RCN buying','field-buying.html#purchases'],
   ['Caisse & avances','Cash & advances','field-buying.html#cash'],
+  ['Achats RCN','RCN buying','field-buying.html#purchases'],
   ['Sacherie RT','RT bags','field-buying.html#bags'],
   ['Bilan RT à imprimer','Print RT reconciliation','rt-sop-weekly-print.html','document']]},
  {id:'E4',fr:'Expédition',en:'Dispatch',icon:'⇢',items:[
