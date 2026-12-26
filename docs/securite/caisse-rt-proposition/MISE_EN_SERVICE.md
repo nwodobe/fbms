@@ -92,7 +92,7 @@ Aucune opération fictive en production. Les refus se vérifient sur la copie lo
 | 1 | Avance Wave réussie, montant reçu hors frais | Solde et disponible augmentent | ✔ | Première vraie avance |
 | 2 | Même référence, même écrite autrement (espaces, tirets, casse) | Refus, une seule avance | ✔ | Ne pas provoquer |
 | 3 | Achat payé intégralement avec preuve | Solde diminue une seule fois | ✔ | Premier vrai paiement |
-| 4 | Restitution à Finance | Solde diminue ; refus au-delà du disponible | ✔ | Première vraie restitution |
+| 4 | Restitution à Finance | Solde diminue ; au-delà du disponible, acceptée et compte signalé négatif | ✔ | Première vraie restitution |
 | 5 | Deux achats simultanés dépassant le disponible | Un seul accepté | ✔ (12 simultanés) | Ne pas provoquer |
 | 6 | Achat enregistré, non payé | Solde inchangé, disponible réduit | ✔ | Premier vrai achat |
 | 7 | Chef d'un autre cluster | Compte invisible, écriture refusée | ✔ | Lecture seule, avec deux chefs |
@@ -108,6 +108,8 @@ Fiche par opération : date, RT, montant, référence, solde avant/après dans F
 - Après une erreur de réseau, consulter l'Historique avant de ressaisir. Une même référence ne peut pas être comptée deux fois.
 - Une saisie erronée ne s'efface pas : appeler l'administrateur, qui suspend le RT puis l'annule (§ 8). Ne pas ressaisir avant son accord.
 
+- Relire le montant avant d'enregistrer une restitution : FBMS n'en refuse plus aucune pour dépassement (§ 9).
+
 ## 8. Corriger une saisie erronée
 
 L'annulation est incluse dans l'installation, sur décision du responsable (26/12/2026). Elle n'est pas accessible depuis les écrans.
@@ -122,6 +124,12 @@ La saisie d'origine reste archivée avec la date, le dossier et le motif ; l'arc
 
 Annuler une avance déjà dépensée peut rendre le compte négatif : ressaisir aussitôt le montant exact.
 
-## 9. Décision du responsable avant installation
+## 9. Restitution supérieure au disponible
 
-**Plafond des restitutions** (inclus) : une restitution supérieure au disponible est refusée. La version initiale l'acceptait et le compte devenait négatif.
+Décision du responsable (26/12/2026) : elle est acceptée, car elle constate un argent réellement reçu par Finance.
+
+- Le disponible devient négatif et aucun nouvel achat n'est accepté pour ce RT.
+- Le contrôle quotidien (`exploitation/8`) affiche « À EXAMINER » dès que le disponible est négatif. L'accueil de la caisse affiche ce disponible ; il compte le RT parmi les « comptes négatifs » seulement si le solde de caisse l'est aussi.
+- Un achat déjà engagé et réellement payé peut encore être enregistré ; il ne change pas le disponible, mais réduit le solde.
+
+Conduite à tenir : comparer avec Finance le jour même. S'il manque une avance, l'enregistrer avec sa preuve. Si le montant est faux, suivre le § 8. Les achats redeviennent possibles dès que le disponible est positif.

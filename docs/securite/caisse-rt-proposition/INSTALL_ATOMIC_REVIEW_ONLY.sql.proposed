@@ -1546,22 +1546,10 @@ begin
  return new;
 end $$;
 
--- 5. Une restitution ne peut excéder le disponible : les achats engagés réservent leur montant.
-create function private.aflp_cash_restitution_plafond() returns trigger language plpgsql volatile security definer set search_path=pg_catalog,public,private as $$
-declare dispo numeric;
-begin
- if new.kind<>'RETURN' then return new;end if;
- select o.amount_xof
-  +coalesce((select sum(case e.kind when 'FUNDING' then e.amount_xof when 'RETURN' then -e.amount_xof else 0 end) from public.aflp_rt_cash_events e where e.campaign_id=new.campaign_id and e.rt_id=new.rt_id),0)
-  -coalesce((select sum(a.montant) from public.achats a where a.campaign_id=new.campaign_id and a.rt_id=new.rt_id and not coalesce(a.rejet,false) and upper(coalesce(a.statut_validation,'')) not in ('REJETE','REJETÉ','ANNULE','ANNULÉ')),0)
-  into dispo from public.aflp_rt_cash_opening o where o.campaign_id=new.campaign_id and o.rt_id=new.rt_id;
- if dispo is null or new.amount_xof>dispo then raise exception 'Restitution supérieure au disponible (%) : vérifier le montant ou rapprocher les achats engagés.',coalesce(dispo::text,'non établi') using errcode='23514';end if;
- return new;
-end $$;
-revoke all on function private.aflp_cash_restitution_plafond() from public,anon,authenticated,service_role;
-create trigger ab_aflp_cash_restitution_plafond before insert on public.aflp_rt_cash_events for each row execute function private.aflp_cash_restitution_plafond();
+-- Décision du responsable (26/12/2026) : une restitution réellement reçue par Finance s'enregistre même
+-- au-delà du disponible. Le compte devient négatif, est signalé, et aucun nouvel achat n'est accepté.
 
--- 6. Journal des activations, suspensions et reprises ; reprise auditée, propriétaire seulement.
+-- 5. Journal des activations, suspensions et reprises ; reprise auditée, propriétaire seulement.
 create table private.aflp_cash_pilot_journal(
  id bigint generated always as identity primary key, le timestamptz not null default clock_timestamp(), par text not null default session_user,
  campaign_id uuid not null, rt_id text not null, action text not null, reference text, etat jsonb not null);

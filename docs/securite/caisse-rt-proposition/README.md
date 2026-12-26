@@ -21,4 +21,5 @@ Aucun SQL de ce dossier n'est appliqué automatiquement : les fichiers sont en `
 - Paiement partiel : preuve conservée, compte suspendu, traitement humain.
 - Le Branch Manager consulte tous les clusters sans pouvoir écrire.
 - Une saisie erronée est annulée par l'administrateur seul, compte suspendu, avec motif ; elle reste archivée.
+- Une restitution réellement reçue par Finance s'enregistre même au-delà du disponible : le compte devient négatif et tout nouvel achat est refusé.
 - Un enlèvement ne débite jamais le compte.
