@@ -1,0 +1,56 @@
+-- STAGING ONLY: single Chef entry on an external Finance Wave receipt.
+-- Attestation by operator, NOT automatic Wave lookup or independent source validation.
+begin;
+create function public.aflp_rt_cash_record_funding_attested(p_campaign uuid,p_rt text,p_amount numeric,p_date date,p_reference text,p_attested boolean,p_document_reference text,p_request uuid)
+returns jsonb language plpgsql volatile security definer set search_path=pg_catalog,public,private,auth as $$
+declare ref text; doc text; existing public.aflp_rt_cash_events%rowtype; prior public.aflp_rt_cash_evidence%rowtype; result jsonb;
+begin
+ perform private.aflp_rt_cash_scope(p_campaign,p_rt,true);
+ ref:=upper(btrim(coalesce(p_reference,''))); doc:=btrim(coalesce(p_document_reference,''));
+ if p_attested is not true or length(ref) not between 1 and 200 or length(doc) not between 1 and 200 or p_request is null or p_amount is null or p_amount<=0 or p_amount<>trunc(p_amount) or p_amount>9007199254740991 or p_date is null or p_date>current_date then
+   raise exception 'Attestation du justificatif Finance réussi et références concordantes obligatoires.' using errcode='22023';
+ end if;
+ if not private.aflp_cash_pilot_lock(p_campaign,p_rt) or exists(select 1 from private.aflp_rt_cash_pilot p where p.campaign_id=p_campaign and p.rt_id=p_rt and p.suspended) then raise exception 'Caisse RT : pilote non activé ou suspendu.' using errcode='42501';end if;
+ if not exists(select 1 from public.aflp_rt_cash_opening o where o.campaign_id=p_campaign and o.rt_id=p_rt and p_date>=o.coverage_start) then raise exception 'Date avant couverture attestée ; contrôle historique requis.' using errcode='23514';end if;
+ perform pg_advisory_xact_lock(hashtextextended(p_campaign::text||':'||p_rt,0));
+ perform pg_advisory_xact_lock(hashtextextended(ref,1));
+ select * into existing from public.aflp_rt_cash_events where request_id=p_request;
+ if existing.id is not null then
+   if existing.campaign_id=p_campaign and existing.rt_id=p_rt and existing.kind='FUNDING' and existing.amount_xof=p_amount and existing.transaction_date=p_date and existing.ref_key=ref and exists(select 1 from public.aflp_rt_cash_evidence e where e.id=existing.evidence_id and (e.source_event_id<>'MANUAL-FINANCE:'||p_request::text or e.attested_source='JUSTIFICATIF FINANCE WAVE CONSULTE (ATTESTATION CHEF; SANS VERIFICATION AUTOMATIQUE) :'||doc)) then
+     return jsonb_build_object('id',existing.id,'status','ALREADY_RECORDED','proof_level','OPERATOR_ATTESTED');
+   end if;
+   raise exception 'Requête déjà utilisée ; vérifier le doublon.' using errcode='23505';
+ end if;
+ select * into prior from public.aflp_rt_cash_evidence q where q.proof_system='WAVE' and q.ref_key=ref order by q.seq desc limit 1;
+ if prior.id is not null then
+   if prior.campaign_id is distinct from p_campaign or prior.rt_id is distinct from p_rt or prior.kind<>'FUNDING' or prior.status<>'SUCCESS' or prior.amount_xof<>p_amount or prior.transaction_date<>p_date then
+     raise exception 'Trace connue non concordante, en attente ou échouée : ne pas créditer.' using errcode='23514';
+   end if;
+   if exists(select 1 from public.aflp_rt_cash_events e where e.proof_system='WAVE' and e.ref_key=ref) then raise exception 'Référence Wave déjà enregistrée.' using errcode='23505';end if;
+ else
+   insert into public.aflp_rt_cash_evidence(source_event_id,campaign_id,rt_id,kind,proof_system,reference,amount_xof,transaction_date,status,attested_source)
+   values('MANUAL-FINANCE:'||p_request::text,p_campaign,p_rt,'FUNDING','WAVE',btrim(p_reference),p_amount,p_date,'SUCCESS','JUSTIFICATIF FINANCE WAVE CONSULTE (ATTESTATION CHEF; SANS VERIFICATION AUTOMATIQUE) :'||doc);
+ end if;
+ result:=public.aflp_rt_cash_record(p_campaign,p_rt,'FUNDING',p_amount,p_date,ref,p_request,null);
+ return result||jsonb_build_object('proof_level',case when prior.id is null then 'OPERATOR_ATTESTED' else 'SOURCE_REGISTER_ATTESTED' end);
+end $$;
+revoke all on function public.aflp_rt_cash_record_funding_attested(uuid,text,numeric,date,text,boolean,text,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.aflp_rt_cash_record_funding_attested(uuid,text,numeric,date,text,boolean,text,uuid) to authenticated;
+-- History reveals provenance, not just a status or mode.
+create or replace function public.aflp_rt_cash_history(p_campaign uuid,p_rt text,p_kind text,p_query text,p_page int default 0)
+returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public,private,auth as $$
+declare cl text; j jsonb;
+begin
+ cl:=private.aflp_rt_cash_scope(p_campaign,p_rt,false);
+ if p_kind not in ('ALL','FUNDING','PAYMENT','RETURN') or p_page is null or p_page<0 or p_page>100000 then raise exception 'Filtre invalide';end if;
+ with matching as (select e.id,e.rt_id,e.kind,e.amount_xof,e.transaction_date,e.reference,e.proof_system,e.purchase_id,
+  p.paper_reference, e.recorded_at,e.recorded_by,q.attested_source,
+  case when q.source_event_id like 'MANUAL-FINANCE:%' then 'OPERATOR_ATTESTED' else 'SOURCE_REGISTER_ATTESTED' end as proof_level
+  from public.aflp_rt_cash_events e join public.aflp_rt_cash_evidence q on q.id=e.evidence_id left join public.aflp_rt_cash_paper p on p.event_id=e.id
+  where e.campaign_id=p_campaign and (p_rt is null or e.rt_id=p_rt) and (cl='*' or e.cluster_code=cl)
+   and (p_kind='ALL' or e.kind=p_kind) and (coalesce(btrim(p_query),'')='' or position(lower(btrim(p_query)) in lower(concat_ws(' ',e.reference,e.rt_id,e.transaction_date::text,p.paper_reference,q.attested_source)))>0)),
+ pg as (select * from matching order by transaction_date desc,id desc limit 10 offset p_page*10)
+ select jsonb_build_object('total',(select count(*) from matching),'rows',coalesce(jsonb_agg(to_jsonb(pg) order by transaction_date desc,id desc),'[]'::jsonb)) into j from pg;
+ return j;
+end $$;
+commit;

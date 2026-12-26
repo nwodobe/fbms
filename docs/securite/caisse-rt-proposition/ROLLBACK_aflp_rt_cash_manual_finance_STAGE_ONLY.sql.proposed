@@ -1,0 +1,8 @@
+-- First disable UI feature flag. Suspend only pilot scopes, preserve all facts and the guard.
+-- NEVER fall back to historical arithmetic after confirmed restitution without reconciliation.
+begin;
+update private.aflp_rt_cash_pilot set suspended=true,version=version+1 where enabled;
+revoke execute on function public.aflp_rt_cash_record(uuid,text,text,numeric,date,text,uuid,uuid) from authenticated;
+revoke execute on function public.aflp_rt_cash_mark_paper(uuid,text,uuid) from authenticated;
+revoke execute on function public.aflp_rt_cash_record_funding_attested(uuid,text,numeric,date,text,boolean,text,uuid) from authenticated;
+commit;
