@@ -7,7 +7,7 @@ const c='C-FICTIF',rt='RT-FICTIF';
 const row=(id,montant,extra={})=>({id,local_id:'LOC-'+id,campaign_id:c,rt_id:rt,rt_nom:'RT TEST',cluster:'CLUSTER TEST',date:'2027-02-01',montant,...extra});
 const avance=row('A1',500000,{statut:'Active',source:'Finance',motif:'Déclaration fictive',cycle_id:'CYCLE-TEST',cycle_statut:'OPEN'});
 const achat=row('P1',320000,{statut_validation:'Validé',cash_statut:'Réconcilié',mode_paiement:'Wave',numero_recu:'RECU-TEST'});
-const readDefault={reconciliations:[{id:'H1',rt_id:rt,statut:'Réconcilié',created_at:'2026-11-01T12:00:00Z'}],avances:[avance,row('A2',999999,{campaign_id:'ANCIENNE'}),row('A3',999,{statut:'Annulee'})],achats:[achat,row('P2',1000000,{campaign_id:'AUTRE'}),row('P3',999,{rejet:true})]};
+const readDefault={reconciliations:[{id:'H1',rt_id:rt,statut:'Réconcilié',created_at:'2026-11-01T12:00:00Z'},{id:'H0',rt_id:rt,statut:'En attente',created_at:'2026-10-01T12:00:00Z'}],avances:[avance,row('A2',999999,{campaign_id:'ANCIENNE'}),row('A3',999,{statut:'Annulee'})],achats:[achat,row('P2',1000000,{campaign_id:'AUTRE'}),row('P3',999,{rejet:true})]};
 function clean(s){return s.replace(/[\u00a0\u202f]/g,' ')}
 export async function routeCash({data=readDefault,fail=false,offline=false,campaign=c,role='Branch Manager',stage=false}={}){
  const nodes=new Map(),queries=[];
@@ -35,7 +35,7 @@ check(r.html.includes('Solde financier RT</small><b>Non renseigné'),'balance un
 check(r.html.includes('Fonds restitués</small><b>Non renseigné'),'refund never falsely zero');
 r.tab('purchase');check(r.rows().includes('RECU-TEST')&&r.rows().includes('Wave'),'existing evidence reference and mode visible');r.tab('home');
 check(r.panel().includes('Cycles en cours déclarés : 1')&&r.panel().includes('RT à contrôler : 1'),'cycle and RT warning retained');
-r.tab('history');check(r.rows().includes('Dernier état historique : Réconcilié')&&r.rows().includes('campagne non établie'),'historical reconciliation explicit, not proof');r.tab('home');
+r.tab('history');check(r.rows().includes('État historique : Réconcilié')&&r.rows().includes('État historique : En attente')&&!r.rows().includes('Dernier état historique')&&r.rows().includes('campagne non établie'),'historical reconciliation explicit, not proof');r.tab('home');
 check(r.queries.find(x=>x.table==='reconciliations').cols==='id,rt_id,statut,created_at','only historical status and date read');
 check(r.html.includes('Achats réellement payés</small><b>Non renseigné'),'mode and reconciled do not prove payment');
 r=await routeCash({fail:true});

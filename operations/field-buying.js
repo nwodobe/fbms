@@ -753,7 +753,7 @@ function cashAuditTabRows(data,rt,tab,query,page){
     }
     d.avances.forEach(function(a){entry(a,'Avance déclarée',a.cycle_id||a.source);});
     d.achats.forEach(function(a){entry(a,'Achat saisi',a.numero_recu);});
-    (data.recons||[]).forEach(function(r){if(!r.rt_id||!known[r.rt_id])return;rows.push({date:r.created_at,search:[r.created_at,known[r.rt_id],r.statut].join(' '),html:'<tr><td>'+date(r.created_at)+'</td><td>'+esc(known[r.rt_id])+'</td><td>Dernier état historique : '+esc(r.statut||'Non renseigné')+'</td><td>Non renseigné</td><td>À vérifier</td><td>campagne non établie</td></tr>'});});
+    (data.recons||[]).forEach(function(r){if(!r.rt_id||!known[r.rt_id])return;rows.push({date:r.created_at,search:[r.created_at,known[r.rt_id],r.statut].join(' '),html:'<tr><td>'+date(r.created_at)+'</td><td>'+esc(known[r.rt_id])+'</td><td>État historique : '+esc(r.statut||'Non renseigné')+'</td><td>Non renseigné</td><td>À vérifier</td><td>campagne non établie</td></tr>'});});
   }
   rows=rows.filter(function(r){return !needle||r.search.toLowerCase().indexOf(needle)>=0;}).sort(function(a,b){return String(b.date||'').localeCompare(String(a.date||''));});
   var max=Math.max(0,Math.ceil(rows.length/100)-1);page=Math.max(0,Math.min(max,page||0));
