@@ -33,7 +33,7 @@ Hors heures d'achat, dans *Supabase → SQL Editor*, un fichier à la fois :
 
 1. `exploitation/1_PRECONTROLE_LECTURE_SEULE` : toutes les lignes `OK`, sinon arrêter.
 2. `INSTALL_ATOMIC_REVIEW_ONLY` : contenu entier, une seule fois. En cas d'erreur, rien n'est installé.
-3. `exploitation/2_VERIFICATION_APRES_INSTALLATION` : six lignes `OK`.
+3. `exploitation/2_VERIFICATION_APRES_INSTALLATION` : sept lignes `OK`.
 
 **Retour arrière**
 - Aucun compte ouvert : `DESINSTALLATION_SI_AUCUNE_ECRITURE` remet la base dans son état d'origine.
@@ -106,9 +106,22 @@ Fiche par opération : date, RT, montant, référence, solde avant/après dans F
 - Synchroniser tous les téléphones avant une restitution ou une suspension : l'estimation hors connexion ne déduit pas les restitutions. Le serveur, lui, refusera l'achat en trop.
 - Un paiement en espèces exige le numéro du reçu d'achat signé. Seuls les modes Wave et espèces peuvent être portés au compte.
 - Après une erreur de réseau, consulter l'Historique avant de ressaisir. Une même référence ne peut pas être comptée deux fois.
-- Une saisie erronée ne s'efface pas : suspendre le RT et appeler l'administrateur.
+- Une saisie erronée ne s'efface pas : appeler l'administrateur, qui suspend le RT puis l'annule (§ 8). Ne pas ressaisir avant son accord.
 
-## 8. Décisions du responsable avant installation
+## 8. Corriger une saisie erronée
 
-1. **Plafond des restitutions** (inclus) : une restitution supérieure au disponible est refusée. La version initiale l'acceptait et le compte devenait négatif.
-2. **Annulation d'une saisie erronée** (non inclus) : `OPTION_ANNULATION_SAISIE_A_APPROUVER` archive l'erreur intégralement puis la retire du calcul, compte suspendu et motif obligatoire. Sans cette option, une erreur de montant n'a **aucune** correction possible.
+L'annulation est incluse dans l'installation, sur décision du responsable (26/12/2026). Elle n'est pas accessible depuis les écrans.
+
+1. Suspendre le RT : `exploitation/5`.
+2. Vérifier l'erreur avec Finance et ouvrir un numéro de dossier.
+3. Annuler : `exploitation/9`, avec le type, la référence, le montant erroné, le dossier et le motif. Si la saisie n'est pas retrouvée exactement, rien n'est modifié.
+4. Reprendre le RT : `exploitation/6`.
+5. Le chef d'unité ressaisit l'opération exacte. La même référence redevient utilisable.
+
+La saisie d'origine reste archivée avec la date, le dossier et le motif ; l'archive ne peut être ni modifiée ni effacée. Après une annulation, la désinstallation complète est interdite.
+
+Annuler une avance déjà dépensée peut rendre le compte négatif : ressaisir aussitôt le montant exact.
+
+## 9. Décision du responsable avant installation
+
+**Plafond des restitutions** (inclus) : une restitution supérieure au disponible est refusée. La version initiale l'acceptait et le compte devenait négatif.

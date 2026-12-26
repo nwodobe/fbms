@@ -7,7 +7,7 @@ lock table public.achats,public.avances in share row exclusive mode;
 do $$begin
  if exists(select 1 from private.aflp_rt_cash_pilot) or exists(select 1 from public.aflp_rt_cash_events) or exists(select 1 from public.aflp_rt_cash_evidence) or exists(select 1 from public.aflp_rt_cash_opening) or exists(select 1 from public.aflp_rt_cash_paper)
  then raise exception 'Écritures ou comptes présents : désinstallation interdite, conserver l''historique.';end if;
- if to_regclass('private.aflp_cash_annulations') is not null then raise exception 'Module d''annulation installé : revue humaine requise.';end if;
+ if exists(select 1 from private.aflp_cash_annulations) then raise exception 'Annulations archivées : désinstallation interdite, conserver l''historique.';end if;
 end$$;
 CREATE OR REPLACE FUNCTION public.fb_prevent_achat_over_advance()
  RETURNS trigger
@@ -93,7 +93,7 @@ drop function public.aflp_rt_cash_capabilities(uuid),public.aflp_rt_cash_rts(uui
  public.aflp_rt_cash_record(uuid,text,text,numeric,date,text,uuid,uuid),public.aflp_rt_cash_record_funding_attested(uuid,text,numeric,date,text,boolean,text,uuid),
  public.aflp_rt_cash_record_return_attested(uuid,text,numeric,date,text,text,boolean,text,uuid),public.aflp_rt_cash_record_payment_attested(uuid,text,uuid,numeric,date,text,text,boolean,text,uuid),
  public.aflp_cash_pilot_trigger_enabled(uuid,text);
-drop table public.aflp_rt_cash_paper,public.aflp_rt_cash_events,public.aflp_rt_cash_evidence,public.aflp_rt_cash_opening,private.aflp_cash_mirror_permit,private.aflp_rt_cash_pilot,private.aflp_cash_pilot_journal;
+drop table public.aflp_rt_cash_paper,public.aflp_rt_cash_events,public.aflp_rt_cash_evidence,public.aflp_rt_cash_opening,private.aflp_cash_mirror_permit,private.aflp_rt_cash_pilot,private.aflp_cash_pilot_journal,private.aflp_cash_annulations;
 do $$declare x regprocedure;begin
  for x in select p.oid::regprocedure from pg_proc p where p.pronamespace='private'::regnamespace and (p.proname like 'aflp\_cash\_%' or p.proname like 'aflp\_rt\_cash\_%') loop execute 'drop function '||x;end loop;
 end$$;

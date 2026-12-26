@@ -2,7 +2,7 @@
 
 Base relue : PR 406, commit `a91ff3d`. Production consultée en lecture seule. Essais sur PostgreSQL 17.12 local, avec le schéma de production et des données fictives.
 
-**Avis : l'architecture est solide. Sept points ont été corrigés ; l'installation reste conditionnée à une sauvegarde restaurable et aux attestations Finance.**
+**Avis : l'architecture est solide. Sept points ont été corrigés et une procédure d'annulation a été ajoutée ; l'installation reste conditionnée à une sauvegarde restaurable et aux attestations Finance.**
 
 ## Défauts trouvés et corrigés (module `20261226060000`)
 
@@ -16,6 +16,8 @@ Base relue : PR 406, commit `a91ff3d`. Production consultée en lecture seule. E
 | Activations et suspensions sans journal | Journal non modifiable |
 | Compteur technique des preuves accessible sans nécessité | Droits retirés |
 
+Module `20261226070000` : annulation d'une saisie erronée, archivée et réservée à l'administrateur, incluse sur décision du responsable.
+
 À l'écran : l'achat non payé affiche « Engagé, non payé » au lieu de « Non renseigné », et deux boutons atteignent 44 px sur téléphone.
 
 ## Essais
@@ -26,7 +28,7 @@ Base relue : PR 406, commit `a91ff3d`. Production consultée en lecture seule. E
 | Règles métier et droits, version initiale | 81 conformes, 13 écarts (dont 1 attente d'essai trop stricte) |
 | Règles métier et droits, version corrigée | 94/94 |
 | Concurrence, vraie file hors connexion, suspension, retours arrière | 42/42 |
-| Scripts d'exploitation 1 à 8 et arrêt d'urgence | 19/19 |
+| Scripts d'exploitation 1 à 9 et arrêt d'urgence | 29/29 |
 | Parcours réel dans Chromium, écran relié au SQL local, en 390, 768 et 1440 px | 24/24 en 1440 px ; 23/24 en 390 et 768 px (voir Limites) |
 | Tests du dépôt liés à la caisse, au terrain et à la sacherie ; portes html, js et liens | 17 commandes, 17 succès |
 

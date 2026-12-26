@@ -1,4 +1,4 @@
--- OPTIONNEL : À APPROUVER PAR LE PROPRIÉTAIRE AVANT INSTALLATION. Aucun effet sans appel explicite.
+-- Module 8 : annulation tracée d'une saisie erronée. Inclus sur décision du responsable (26/12/2026). Aucun effet sans appel explicite.
 -- Sans ce module, une faute de frappe sur un montant ne peut être corrigée : le compte reste suspendu.
 -- La saisie erronée est recopiée intégralement dans une archive immuable, puis retirée du calcul ;
 -- la référence redevient utilisable pour la saisie exacte. Compte suspendu au préalable, propriétaire seulement.

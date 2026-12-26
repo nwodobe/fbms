@@ -6,12 +6,11 @@ Aucun SQL de ce dossier n'est appliqué automatiquement : les fichiers sont en `
 
 | Fichier | Rôle |
 |---|---|
-| `INSTALL_ATOMIC_REVIEW_ONLY` | Seul fichier à installer : les sept modules, en une transaction |
-| `20261226000000` à `20261226060000` | Modules pour la relecture ; ne pas exécuter séparément |
-| `exploitation/1` à `8` | Contrôles, activation d'un RT, suspension, reprise |
+| `INSTALL_ATOMIC_REVIEW_ONLY` | Seul fichier à installer : les huit modules, en une transaction |
+| `20261226000000` à `20261226070000` | Modules pour la relecture ; ne pas exécuter séparément |
+| `exploitation/1` à `9` | Contrôles, activation d'un RT, suspension, reprise, annulation |
 | `DESINSTALLATION_SI_AUCUNE_ECRITURE` | Retour à l'état d'origine tant qu'aucun compte n'existe |
 | `ROLLBACK_aflp_rt_cash_scope_STAGE_ONLY` | Arrêt d'urgence : suspend tout, conserve l'historique |
-| `OPTION_ANNULATION_SAISIE_A_APPROUVER` | Optionnel, décision du responsable requise |
 | `ROLLBACK_aflp_rt_cash`, `_guard`, `_manual_finance` | **Périmés, ne pas utiliser** |
 
 ## Règles
@@ -21,4 +20,5 @@ Aucun SQL de ce dossier n'est appliqué automatiquement : les fichiers sont en `
 - Le chef d'unité atteste avoir vu le justificatif Finance ; Wave n'est pas interrogé automatiquement. Le RT n'a pas d'accès FBMS. La signature papier est complémentaire.
 - Paiement partiel : preuve conservée, compte suspendu, traitement humain.
 - Le Branch Manager consulte tous les clusters sans pouvoir écrire.
+- Une saisie erronée est annulée par l'administrateur seul, compte suspendu, avec motif ; elle reste archivée.
 - Un enlèvement ne débite jamais le compte.
