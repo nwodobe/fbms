@@ -1,20 +1,25 @@
-# Caisse RT — proposition opérationnelle, revue humaine obligatoire
-PR brouillon. Aucun SQL de ce dossier n'est une migration automatique : tous les fichiers sont `.sql.proposed`, hors `supabase/`. Aucun workflow ne les applique. Ne pas fusionner/déployer ou installer avant revue humaine du code et du plan de validation, conformément à la politique du dépôt. Les scripts ne créent aucun pilote ni report réel à l'installation.
+# Caisse RT — proposition soumise à revue humaine
 
-## Usage et contrôles
-* Le routeur ne propose l'écriture qu'après réponse fraîche d'une capacité serveur de la campagne active et du rôle autorisé. Pas de drapeau navigateur ni nouvelle permission. En l'absence de RPC/capacité, refus, hors connexion ou rôle non autorisé, cinq onglets lecture seule existants; aucune confirmation, aucune queue locale. BM consulte la caisse des RT pilotes et peut revenir à toutes ses déclarations autorisées par les politiques RLS existantes. Les chiffres déclarés ne deviennent jamais des montants confirmés.
-* Finance verse directement via Wave. Chef d'unité recopie référence individuelle réussie, date d'exécution et montant effectivement crédité hors frais; atteste avoir consulté justificatif. Pas de vérification Wave automatique ni compte RT. Signature papier complémentaire, non bloquante.
-* Restitution directement à Finance par Wave réussi ou espèces avec reçu Finance signé. Chef atteste le justificatif de réception et exact montant/date/réf unique; transfert en attente, échec, copie RT seule ne déduisent rien.
-* Paiement producteur intégral uniquement : montant d'achat automatique, preuve Wave individuelle réussie ou reçu d'achat signé qui atteste la remise espèces. Reste engagé tant que non payé intégralement, pas de double déduction. Partiel externe confirmé = preuve append-only, anomalie, suspension du scope, réserve entière inchangée et solde/disponible non renseigné; aucun PAYMENT partiel. Procédure humaine de résolution requise.
-* Guard atomique par campagne/RT, cluster et village canoniques, RT Confirmé et participation active; l'achat au-delà de la capacité est bloqué pour les scopes activés. Hors pilote, anciennes règles inchangées. Toute activation et toute opération sont réévaluées après verrou. Aucun achat n'est confondu avec un enlèvement.
-* Installation atomique six modules : `INSTALL_ATOMIC_REVIEW_ONLY.sql.proposed` sous transaction humaine et retour intégral sur erreur; pas d'exécution séparée des modules transitoires. Aucun scope n'est activé par ce fichier. `ROLLBACK_aflp_rt_cash_scope_STAGE_ONLY.sql.proposed` suspend et révoque sans effacer le journal; aucune réactivation automatique.
+Aucun SQL de ce dossier n'est appliqué automatiquement : les fichiers sont en `.sql.proposed`, hors de `supabase/`. L'installation n'ouvre aucun compte et ne crée aucun report.
 
-## Prérequis humain (aucune donnée réelle ici)
-1. Vérifier schéma/ACL/politiques actuels, droits d'administrateur, point de retour existant sans nouveau service payant. Vérifier campagne ouverte XOF, RT, cluster/village et participation; aucune correction de statut ou de scope par script. Un rôle Chef actif dans le cluster et un BM disposent de leurs droits existants; pas d'octroi nouveau.
-2. Réunir relevé Finance/Wave de la période depuis le début de campagne, preuves de paiements/cash/restitutions et vérifier files hors ligne des appareils. Le report zéro n'est acceptable que si déclaré par le responsable et rapproché avec Finance; absence de lignes FBMS seule n'est jamais une preuve. Définir le traitement humain d'un partiel externe contesté avant utilisation.
-3. Faire relire les six SQL, l'interface, puis appliquer atomiquement dans environnement autorisé par administrateur humain uniquement. Exécuter validation Auth/PostgREST/PWA avec profils de test et données fictives sur environnement local ou de test autorisé gratuit; aucun essai financier fictif en production.
-4. Préparer individuellement les reports d'ouverture attestés (coverage_start = début de campagne) et références uniques du rapprochement. Après preuve, appeler la procédure privée d'activation pour chaque RT explicitement approuvé, et activation séparée des politiques de retour et paiement avec références de décisions. Ne jamais élargir par un drapeau global ou contourner refus. Pour une divergence de statut/participation, corriger via procédure métier après revue, pas par le SQL de caisse.
-5. Tester le parcours réel en lecture seule avec les droits existants avant première transaction métier réellement documentée; contrôler plusieurs appareils, reprise/offline et nouveaux achats concurrents. Vérifier déclaration / solde / disponible / engagement, droits BM lecture seule; suspendre le périmètre concerné si anomalie.
+**Commencer par [MISE_EN_SERVICE.md](MISE_EN_SERVICE.md)**, puis [CONTRE_EXPERTISE.md](CONTRE_EXPERTISE.md).
 
-## Vérifications locales
-PostgreSQL 17.12 natif isolé, réplique financière ciblée (24 structures + stub PK WMS, 46 fonctions, 12 triggers, 90 RLS, 63 ACL CRUD, 6 FK rétablies). 155 assertions SQL et 37 assertions vraie route + RPC PostgreSQL natif (192 PASS), six contentions indépendantes à deux connexions, refus réseau externe, rollback PASS. Cas partiel réel 15k sur 40k, preuve conservée et suspension. BM lecture des déclarations hors pilote sans nouveaux droits. Données fictives seulement, pas d'application hébergée. Les vrais Auth/JWT/PostgREST et PWA multi-appareils restent une validation distincte; les tests CI navigateur ne sont pas une simulation financière hébergée.
+| Fichier | Rôle |
+|---|---|
+| `INSTALL_ATOMIC_REVIEW_ONLY` | Seul fichier à installer : les huit modules, en une transaction |
+| `20261226000000` à `20261226070000` | Modules pour la relecture ; ne pas exécuter séparément |
+| `exploitation/1` à `9` | Contrôles, activation d'un RT, suspension, reprise, annulation |
+| `DESINSTALLATION_SI_AUCUNE_ECRITURE` | Retour à l'état d'origine tant qu'aucun compte n'existe |
+| `ROLLBACK_aflp_rt_cash_scope_STAGE_ONLY` | Arrêt d'urgence : suspend tout, conserve l'historique |
+| `ROLLBACK_aflp_rt_cash`, `_guard`, `_manual_finance` | **Périmés, ne pas utiliser** |
+
+## Règles
+
+- Solde de caisse = avances confirmées − achats payés − restitutions confirmées. Disponible = solde − achats engagés non payés.
+- L'écriture dépend uniquement du serveur : RT activé, chef d'unité du cluster, connexion active. Sinon, les cinq onglets historiques restent en lecture seule.
+- Le chef d'unité atteste avoir vu le justificatif Finance ; Wave n'est pas interrogé automatiquement. Le RT n'a pas d'accès FBMS. La signature papier est complémentaire.
+- Paiement partiel : preuve conservée, compte suspendu, traitement humain.
+- Le Branch Manager consulte tous les clusters sans pouvoir écrire.
+- Une saisie erronée est annulée par l'administrateur seul, compte suspendu, avec motif ; elle reste archivée.
+- Une restitution réellement reçue par Finance s'enregistre même au-delà du disponible : le compte devient négatif et tout nouvel achat est refusé.
+- Un enlèvement ne débite jamais le compte.
