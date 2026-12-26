@@ -1,0 +1,64 @@
+-- OPTIONNEL : À APPROUVER PAR LE PROPRIÉTAIRE AVANT INSTALLATION. Aucun effet sans appel explicite.
+-- Sans ce module, une faute de frappe sur un montant ne peut être corrigée : le compte reste suspendu.
+-- La saisie erronée est recopiée intégralement dans une archive immuable, puis retirée du calcul ;
+-- la référence redevient utilisable pour la saisie exacte. Compte suspendu au préalable, propriétaire seulement.
+begin;
+set local lock_timeout='5s';set local statement_timeout='60s';
+create table private.aflp_cash_annulations(id uuid primary key default gen_random_uuid(),le timestamptz not null default clock_timestamp(),par text not null default session_user,
+ campaign_id uuid not null,rt_id text not null,dossier text not null check(length(btrim(dossier))>0),motif text not null check(length(btrim(motif))>=10),
+ mouvement jsonb,preuve jsonb not null,signature jsonb,avance jsonb);
+revoke all on private.aflp_cash_annulations from public,anon,authenticated,service_role;
+create trigger aflp_cash_annulations_immuable before update or delete on private.aflp_cash_annulations for each row execute function private.aflp_cash_journal_immuable();
+create or replace function private.aflp_cash_lock_mutation() returns trigger language plpgsql volatile security definer set search_path=pg_catalog,public,private as $$
+declare old_active boolean:=false; new_active boolean:=false;
+begin
+ if tg_op<>'INSERT' then old_active:=private.aflp_cash_pilot_lock(old.campaign_id,old.rt_id); end if;
+ if tg_op<>'DELETE' and (tg_op='INSERT' or new.campaign_id is distinct from old.campaign_id or new.rt_id is distinct from old.rt_id) then
+   new_active:=private.aflp_cash_pilot_lock(new.campaign_id,new.rt_id);
+ end if;
+ if tg_table_name='avances' and (old_active or new_active) then
+   -- Les cycles Sacherie (Branch Manager) ne changent aucune donnée financière de l'avance.
+   if tg_op='UPDATE' and (to_jsonb(new)-array['cycle_id','volume_finance_kg','prix_reference_kg','cycle_statut']) = (to_jsonb(old)-array['cycle_id','volume_finance_kg','prix_reference_kg','cycle_statut']) then return new;end if;
+   -- Annulation d'une saisie erronée par private.aflp_cash_annuler_saisie : statut seul, autorisation de transaction.
+   if tg_op='UPDATE' and new.statut='Annulee' and (to_jsonb(new)-'statut')=(to_jsonb(old)-'statut')
+      and exists(select 1 from private.aflp_cash_mirror_permit p where p.tx=txid_current() and p.local_id='ANNULATION') then return new;end if;
+   if tg_op<>'INSERT' then raise exception 'Caisse RT : avance pilote figée ; correction auditée requise.' using errcode='42501';end if;
+   delete from private.aflp_cash_mirror_permit p where p.tx=txid_current() and p.local_id=new.local_id and p.campaign_id=new.campaign_id and p.rt_id=new.rt_id and p.amount=new.montant;
+   if not found then raise exception 'Caisse RT : preuve Finance obligatoire, utiliser le registre de caisse.' using errcode='42501';end if;
+ end if;
+ if tg_op='UPDATE' and (old_active or new_active) and (new.campaign_id is distinct from old.campaign_id or new.rt_id is distinct from old.rt_id) then raise exception 'Caisse RT : modification de périmètre à auditer.' using errcode='23514';end if;
+ if tg_op='DELETE' then return old; end if;
+ return new;
+end $$;
+create or replace function private.aflp_cash_no_history_rewrite() returns trigger language plpgsql volatile security definer set search_path=pg_catalog,public,private as $$
+begin
+ if TG_TABLE_NAME='aflp_rt_cash_opening' then
+   if not exists(select 1 from private.aflp_rt_cash_pilot p where p.campaign_id=old.campaign_id and p.rt_id=old.rt_id) then
+     if tg_op='DELETE' then return old; else return new;end if;
+   end if;
+ elsif tg_op='DELETE' and exists(select 1 from private.aflp_cash_mirror_permit p where p.tx=txid_current() and p.local_id='ANNULATION') then return old;
+ end if;
+ raise exception 'Caisse RT : historique immuable ; suspension et correction auditée nécessaires.' using errcode='42501';
+end $$;
+-- p_preuve = identifiant de la preuve (aflp_rt_cash_evidence.id) de la saisie erronée.
+create function private.aflp_cash_annuler_saisie(p_preuve uuid,p_dossier text,p_motif text) returns uuid language plpgsql volatile security definer set search_path=pg_catalog,public,private as $$
+declare q public.aflp_rt_cash_evidence%rowtype;e public.aflp_rt_cash_events%rowtype;s jsonb;a jsonb;n uuid;
+begin
+ select * into q from public.aflp_rt_cash_evidence where id=p_preuve;
+ if q.id is null then raise exception 'Preuve introuvable.';end if;
+ if not private.aflp_cash_pilot_lock(q.campaign_id,q.rt_id) or not exists(select 1 from private.aflp_rt_cash_pilot p where p.campaign_id=q.campaign_id and p.rt_id=q.rt_id and p.suspended) then raise exception 'Suspendre d''abord le compte, avec la référence du dossier.' using errcode='42501';end if;
+ select * into e from public.aflp_rt_cash_events where evidence_id=q.id;
+ select to_jsonb(x) into s from public.aflp_rt_cash_paper x where x.event_id=e.id;
+ select to_jsonb(x) into a from public.avances x where x.id=e.legacy_advance_id;
+ insert into private.aflp_cash_annulations(campaign_id,rt_id,dossier,motif,mouvement,preuve,signature,avance)
+ values(q.campaign_id,q.rt_id,btrim(p_dossier),btrim(p_motif),case when e.id is not null then to_jsonb(e) end,to_jsonb(q),s,a) returning id into n;
+ insert into private.aflp_cash_mirror_permit(tx,local_id,campaign_id,rt_id,amount) values(txid_current(),'ANNULATION',q.campaign_id,q.rt_id,q.amount_xof);
+ delete from public.aflp_rt_cash_paper where event_id=e.id;
+ delete from public.aflp_rt_cash_events where id=e.id;
+ delete from public.aflp_rt_cash_evidence where id=q.id;
+ if e.legacy_advance_id is not null then update public.avances set statut='Annulee' where id=e.legacy_advance_id;end if;
+ delete from private.aflp_cash_mirror_permit where tx=txid_current() and local_id='ANNULATION';
+ return n;
+end $$;
+revoke all on function private.aflp_cash_annuler_saisie(uuid,text,text) from public,anon,authenticated,service_role;
+commit;

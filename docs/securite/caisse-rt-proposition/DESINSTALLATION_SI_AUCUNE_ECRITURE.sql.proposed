@@ -1,0 +1,100 @@
+-- Retour arrière COMPLET, uniquement tant qu'aucun compte n'est activé et qu'aucune écriture n'existe.
+-- Restaure les deux fonctions de contrôle relevées en production le 26/12/2026 et retire les objets caisse.
+-- Refuse et n'efface rien dès qu'une ligne existe : utiliser alors l'ARRÊT D'URGENCE (ROLLBACK_aflp_rt_cash_scope).
+begin;
+set local lock_timeout='5s';set local statement_timeout='60s';
+lock table public.achats,public.avances in share row exclusive mode;
+do $$begin
+ if exists(select 1 from private.aflp_rt_cash_pilot) or exists(select 1 from public.aflp_rt_cash_events) or exists(select 1 from public.aflp_rt_cash_evidence) or exists(select 1 from public.aflp_rt_cash_opening) or exists(select 1 from public.aflp_rt_cash_paper)
+ then raise exception 'Écritures ou comptes présents : désinstallation interdite, conserver l''historique.';end if;
+ if to_regclass('private.aflp_cash_annulations') is not null then raise exception 'Module d''annulation installé : revue humaine requise.';end if;
+end$$;
+CREATE OR REPLACE FUNCTION public.fb_prevent_achat_over_advance()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS $function$
+declare
+  k text;
+  total_avance numeric := 0;
+  total_achat numeric := 0;
+  disponible numeric := 0;
+begin
+  k := public.fb_rt_key(new.rt_id, new.rt_nom);
+  if k is null then
+    return new;
+  end if;
+  select coalesce(sum(a.montant),0) into total_avance
+  from public.avances a
+  where public.fb_rt_key(a.rt_id, a.rt_nom) = k
+    and coalesce(a.statut,'Active') <> 'Annulee'
+    and a.campaign_id is not distinct from new.campaign_id;
+  select coalesce(sum(x.montant),0) into total_achat
+  from public.achats x
+  where public.fb_rt_key(x.rt_id, x.rt_nom) = k
+    and x.id is distinct from new.id
+    and x.campaign_id is not distinct from new.campaign_id
+    and not coalesce(nullif(btrim(coalesce(new.local_id,'')),'') is not null and x.local_id = new.local_id, false);
+  disponible := total_avance - total_achat;
+  if coalesce(new.montant,0) > disponible then
+    raise exception 'Avance RT insuffisante pour la campagne en cours. Disponible: %, achat: %', disponible, new.montant
+      using errcode = '23514';
+  end if;
+  return new;
+end $function$;
+CREATE OR REPLACE FUNCTION private.aflp_achat_controle_mode_a()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'private'
+AS $function$
+declare v_follow text; v_rt public.rt; k text; v_avance numeric; v_achat numeric; v_dispo numeric;
+begin
+  if new.sourcing_channel is distinct from 'COOPERATIVE' then return new; end if;
+  if tg_op = 'UPDATE' and new.rt_id is not distinct from old.rt_id and new.rt_nom is not distinct from old.rt_nom
+     and new.montant is not distinct from old.montant and new.cooperative_id is not distinct from old.cooperative_id then
+    return new;
+  end if;
+  if not private.aflp_campaign_control_enabled(new.campaign, 'COOP_MODE_A_RT_REQUIRED') then return new; end if;
+  if nullif(btrim(coalesce(new.rt_id,'')),'') is null then
+    select ms.followup_rt_id into v_follow from public.aflp_coop_memberships ms where ms.id = new.coop_membership_id;
+    if v_follow is not null then new.rt_id := v_follow; new.rt_nom := null; end if;
+  end if;
+  if nullif(btrim(coalesce(new.rt_id,'')),'') is null then
+    raise exception 'Un RT de suivi est requis pour un achat individuel d''un membre de coopérative afin d''assurer le contrôle de caisse.'
+      using errcode = '23514', hint = 'Renseignez le RT de suivi du membre (fiche coopérative → Producteurs) ou choisissez le RT au moment de l''achat.';
+  end if;
+  select * into v_rt from public.rt where id = new.rt_id;
+  if v_rt.id is null or coalesce(v_rt.deleted, false) then
+    raise exception 'Le RT de suivi % est inactif ou introuvable : achat coopérative refusé.', new.rt_id using errcode = '23514';
+  end if;
+  new.rt_nom := coalesce(nullif(new.rt_nom,''), v_rt.nom);
+  if auth.uid() is not null and not private.farmer_registry_can_access_village(v_rt.village_id, v_rt.id) then
+    raise exception 'Le RT de suivi % est hors de votre périmètre : achat refusé.', coalesce(v_rt.id_rt, v_rt.id) using errcode = '42501';
+  end if;
+  k := public.fb_rt_key(new.rt_id, new.rt_nom);
+  select coalesce(sum(a.montant),0) into v_avance from public.avances a
+   where public.fb_rt_key(a.rt_id, a.rt_nom) = k and coalesce(a.statut,'Active') <> 'Annulee'
+     and a.campaign_id is not distinct from new.campaign_id;
+  select coalesce(sum(x.montant),0) into v_achat from public.achats x
+   where public.fb_rt_key(x.rt_id, x.rt_nom) = k and x.id is distinct from new.id
+     and x.campaign_id is not distinct from new.campaign_id
+     and not coalesce(nullif(btrim(coalesce(new.local_id,'')),'') is not null and x.local_id = new.local_id, false);
+  v_dispo := v_avance - v_achat;
+  if coalesce(new.montant,0) > v_dispo then
+    raise exception 'Avance RT insuffisante. Disponible: %, achat: %', v_dispo, new.montant using errcode = '23514';
+  end if;
+  return new;
+end $function$;
+drop trigger trg_zzzzzz_aflp_cash_guard_final on public.achats;
+drop trigger trg_zzzzzz_aflp_cash_pilot_lock_advance on public.avances;
+drop function public.aflp_rt_cash_capabilities(uuid),public.aflp_rt_cash_rts(uuid),public.aflp_rt_cash_available(uuid,text),public.aflp_rt_cash_report(uuid,text),
+ public.aflp_rt_cash_history(uuid,text,text,text,int),public.aflp_rt_cash_purchases(uuid,text,text,int),public.aflp_rt_cash_mark_paper(uuid,text,uuid),
+ public.aflp_rt_cash_record(uuid,text,text,numeric,date,text,uuid,uuid),public.aflp_rt_cash_record_funding_attested(uuid,text,numeric,date,text,boolean,text,uuid),
+ public.aflp_rt_cash_record_return_attested(uuid,text,numeric,date,text,text,boolean,text,uuid),public.aflp_rt_cash_record_payment_attested(uuid,text,uuid,numeric,date,text,text,boolean,text,uuid),
+ public.aflp_cash_pilot_trigger_enabled(uuid,text);
+drop table public.aflp_rt_cash_paper,public.aflp_rt_cash_events,public.aflp_rt_cash_evidence,public.aflp_rt_cash_opening,private.aflp_cash_mirror_permit,private.aflp_rt_cash_pilot,private.aflp_cash_pilot_journal;
+do $$declare x regprocedure;begin
+ for x in select p.oid::regprocedure from pg_proc p where p.pronamespace='private'::regnamespace and (p.proname like 'aflp\_cash\_%' or p.proname like 'aflp\_rt\_cash\_%') loop execute 'drop function '||x;end loop;
+end$$;
+commit;

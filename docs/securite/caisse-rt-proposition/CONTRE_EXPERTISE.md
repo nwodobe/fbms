@@ -1,0 +1,43 @@
+# Contre-expertise du 26/12/2026
+
+Base relue : PR 406, commit `a91ff3d`. Production consultée en lecture seule. Essais sur PostgreSQL 17.12 local, avec le schéma de production et des données fictives.
+
+**Avis : l'architecture est solide. Sept points ont été corrigés ; l'installation reste conditionnée à une sauvegarde restaurable et aux attestations Finance.**
+
+## Défauts trouvés et corrigés (module `20261226060000`)
+
+| Constat | Correction |
+|---|---|
+| Une même référence Wave passait si elle était écrite avec un espace, un tiret différent ou un caractère invisible | Comparaison sur une forme unique, avec verrou d'unicité |
+| Dès un achat non payé, le solde devenait « non renseigné » et l'engagement valait 0 | Solde et engagement calculés selon la règle métier |
+| Restitution acceptée au-delà du disponible (compte à −700 000 dans l'essai) | Refus |
+| Cycles Sacherie impossibles à configurer ou clôturer pour un RT activé | Seules les colonnes de cycle sont de nouveau modifiables |
+| Aucune reprise possible après suspension | Procédure de reprise tracée |
+| Activations et suspensions sans journal | Journal non modifiable |
+| Compteur technique des preuves accessible sans nécessité | Droits retirés |
+
+À l'écran : l'achat non payé affiche « Engagé, non payé » au lieu de « Non renseigné », et deux boutons atteignent 44 px sur téléphone.
+
+## Essais
+
+| Essai | Résultat |
+|---|---|
+| Installation sur le schéma de production : seules deux fonctions existantes changent, aucun droit ni compte ouvert | 6/6 |
+| Règles métier et droits, version initiale | 81 conformes, 13 écarts (dont 1 attente d'essai trop stricte) |
+| Règles métier et droits, version corrigée | 94/94 |
+| Concurrence, vraie file hors connexion, suspension, retours arrière | 42/42 |
+| Scripts d'exploitation 1 à 8 et arrêt d'urgence | 19/19 |
+| Parcours réel dans Chromium, écran relié au SQL local, en 390, 768 et 1440 px | 24/24 en 1440 px ; 23/24 en 390 et 768 px (voir Limites) |
+| Tests du dépôt liés à la caisse, au terrain et à la sacherie ; portes html, js et liens | 17 commandes, 17 succès |
+
+Les 155 assertions SQL et 37 assertions route/RPC annoncées dans la version initiale n'étaient pas jointes : elles n'ont pas pu être rejouées. Les résultats ci-dessus les remplacent.
+
+## Limites
+
+- Le bouton commun « Exporter Excel », antérieur à cette PR, mesure 42 px au lieu de 44 sur téléphone et tablette. Non modifié ici, car il sert à tout FBMS.
+- L'essai de restauration a été validé sur une archive fictive saine, une tronquée et une altérée ; il reste à l'exécuter sur la vraie sauvegarde.
+- Les scripts d'essai restent hors du dépôt public : ils dépendent du schéma complet de production.
+- Non testés : connexion Supabase hébergée réelle, plusieurs téléphones réels, APK mise à jour.
+- Copie locale sans PostGIS ni deux déclencheurs d'audit IA, étrangers à la caisse.
+- Un paiement et une modification du même achat par le Branch Manager au même instant peuvent s'interbloquer (8 cas sur 25 en essai volontairement agressif). PostgreSQL annule proprement l'une des deux opérations : il suffit de recommencer.
+- Règle préexistante, inchangée : tout utilisateur actif peut lire les achats et avances déclarés de tous les clusters. Le cloisonnement strict porte sur les comptes caisse et leurs écritures.
