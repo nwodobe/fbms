@@ -27,7 +27,51 @@ function campCtx() { return window.ANAGROCI_CAMPAIGN || null; }
 function campCode() { var c = campCtx(); return (c && c.code()) || ''; }
 function campId() { var c = campCtx(); return (c && c.id()) || null; }
 function campOnly(req) { var id = campId(); return id ? req.eq('campaign_id', id) : req; }
-var OBJECTIF_CAMPAGNE_MT = 0; /* objectif de la campagne active (campaign_targets, niveau CAMPAGNE), chargé avec les référentiels */
+/* Les objectifs ne se mélangent pas entre les canaux ni entre les campagnes. */
+function fieldTargets(c) {
+  var rows = c.targetCampaignId === campId() ? (c.campaignTargets || []) : [];
+  function positive(value) {
+    if (value == null || String(value).trim() === '') return null;
+    var v = Number(value); return isFinite(v) && v > 0 ? v : null;
+  }
+  function channel(id) {
+    var matches = rows.filter(function (r) { return r.level === 'CHANNEL' && r.ref_id === id; });
+    return matches.length === 1 ? positive(matches[0].target_mt) : null;
+  }
+  var direct = channel('AFLP_DIRECT'), coop = channel('COOPERATIVE');
+  return { direct: direct, coop: coop, total: direct != null && coop != null ? direct + coop : null };
+}
+function fieldProgress(c, globalScope) {
+  var t = fieldTargets(c), direct = 0, coop = 0, unknown = 0, unknownCount = 0;
+  c.achats.forEach(function (a) {
+    if (a.rejet) return;
+    var kg = n(a.poids_net);
+    if (a.sourcing_channel === 'AFLP_DIRECT') direct += kg;
+    else if (a.sourcing_channel === 'COOPERATIVE') coop += kg;
+    else { unknown += kg; unknownCount++; }
+  });
+  function label(kg, target) {
+    if (!globalScope) return 'périmètre autorisé · objectif global non comparé';
+    if (target == null) return 'objectif non renseigné';
+    if (unknownCount !== 0) return 'objectif ' + num(target) + ' MT · canal à vérifier';
+    return num(kg / 1000 / target * 100, 1) + ' % de ' + num(target) + ' MT';
+  }
+  var result = [
+    ['Achats directs RT saisis', mt(direct), label(direct, t.direct)],
+    ['Achats coopérative saisis', mt(coop), globalScope && t.coop != null ?
+      'objectif ' + num(t.coop) + ' MT · livraisons consolidées non incluses' : 'objectif non renseigné ou hors périmètre'],
+    ['Objectif AFLP total', globalScope && t.total != null ? num(t.total) + ' MT' : (globalScope ? 'Non renseigné' : 'Hors périmètre'),
+      'Direct RT + coopérative · hors LBA']
+  ];
+  if (unknownCount !== 0) result.push(['Achats sans canal identifié', mt(unknown), unknownCount + ' achat(s) à vérifier', 'warn']);
+  return result;
+}
+function fieldGlobalScope() {
+  return ['Branch Manager', 'Assistant Branch Manager', 'Administrateur'].indexOf(currentRole()) >= 0;
+}
+function weightLabel(source) {
+  return { SCALE: 'Pesé sur bascule', ESTIMATED: 'Estimé', BAG_STANDARD: 'Poids standard par sac' }[source] || 'Non renseigné';
+}
 /* Les règles d'achat sont désormais versionnées dans procurement_campaign_rules. */
 var FIELD_RULE_CACHE = null;
 
@@ -377,12 +421,11 @@ function base() {
       q('rt_light_v', 'id,id_rt,nom,telephone,village_id,village_nom,cluster,statut,score,deleted,data', 500),
       q('farmer_passport_summary_v', 'producteur_id,farmer_id,nom,prenoms,telephone,village_id,village_nom,rt_id,rt_nom,cluster_code,cluster_label,zone_code,zone_label,operational_status,passport_stage,passport_completion,risk_profile,possible_duplicate,review_required,plot_count,gps_mapped_count,last_purchase_date,last_purchase_kg,deleted', 20000, function (r) { return r.eq('deleted', false); }),
       /* Multi-campagnes : les achats et l'objectif sont ceux de la campagne active uniquement. */
-      q('achats', 'id,local_id,date,cluster,village_id,village_nom,rt_id,rt_nom,producteur_id,producteur_code,producteur_nom,producteur_tel,poids_net,nb_sacs,prix_kg,montant,mode_paiement,numero_recu,qualite_statut,statut_validation,validated_by,validated_at,stock_statut,cash_statut,rejet,kor,humidite,created_at', 50000, campOnly),
+      q('achats', 'id,local_id,date,cluster,village_id,village_nom,rt_id,rt_nom,producteur_id,producteur_code,producteur_nom,producteur_tel,poids_net,poids_brut,tare,weight_source,sourcing_channel,nb_sacs,prix_kg,montant,mode_paiement,numero_recu,qualite_statut,statut_validation,validated_by,validated_at,stock_statut,cash_statut,rejet,kor,humidite,created_at', 50000, campOnly),
       q('aflp_zones', 'code,label,region,active', 20),
       q('aflp_clusters', 'code,label,zone_code,aliases,active', 30),
-      campId() ? q('campaign_targets', 'target_mt', 1, function (r) { return r.eq('campaign_id', campId()).eq('level', 'CAMPAIGN').eq('ref_id', ''); }).catch(function () { return []; }) : Promise.resolve([])
+      cid ? q('campaign_targets', 'level,ref_id,target_mt', 50, function (r) { return r.eq('campaign_id', cid).eq('level', 'CHANNEL'); }).catch(function () { return []; }) : Promise.resolve([])
     ]).then(function (rs) {
-      OBJECTIF_CAMPAGNE_MT = rs[6] && rs[6][0] && rs[6][0].target_mt ? Number(rs[6][0].target_mt) : 0;
       var villages = rs[0].filter(function (x) { return !x.deleted; });
       var rts = rs[1].filter(function (x) { return !x.deleted; });
       var farmers = rs[2].filter(function (x) { return !x.deleted; });
@@ -398,7 +441,8 @@ function base() {
       var zoneOf = {};
       clusters.forEach(function (c) { zoneOf[normName(c.code)] = c.zone_code; zoneOf[normName(c.label)] = c.zone_code; });
       return { villages: villages, rts: rts, farmers: farmers, achats: achats,
-               zones: zones, clusters: clusters, vm: vm, rm: rm, zoneOf: zoneOf };
+               zones: zones, clusters: clusters, vm: vm, rm: rm, zoneOf: zoneOf,
+               targetCampaignId: cid, campaignTargets: rs[6] };
     });
   }).then(function(x){
     if(off) off.setBundle('field_base',x,{campaign_id:cid}).catch(function(){});
@@ -645,7 +689,6 @@ function renderOverview() {
       var last = d.lastRtBuy[r.id];
       return !last || daysSince(last) > 14;
     });
-    var pct = OBJECTIF_CAMPAGNE_MT > 0 ? (d.buyKg / 1000) / OBJECTIF_CAMPAGNE_MT * 100 : 0;
 
     /* Vue par zone puis par cluster : mêmes référentiels, deux niveaux de lecture. */
     var perCluster = {};
@@ -664,13 +707,14 @@ function renderOverview() {
       'Pilotage de la campagne Achat Bord Champ : recensement, achats, sacherie et alertes.',
       '<a class="btn primary" href="#purchases/new">+ Nouvel achat</a><a class="btn secondary" href="#census">Recensement</a>') +
       kpis([
-        ['Objectif campagne ' + campCode(), OBJECTIF_CAMPAGNE_MT > 0 ? mt(d.buyKg) + ' / ' + num(OBJECTIF_CAMPAGNE_MT) + ' MT' : mt(d.buyKg), OBJECTIF_CAMPAGNE_MT > 0 ? num(pct, 1) + ' % réalisés' : 'objectif à saisir (Campagnes)'],
+        ['Achats terrain saisis ' + campCode(), mt(d.buyKg), 'hors achats rejetés'],
         ['Achats du jour', mt(d.dayKg), 'semaine : ' + mt(d.weekKg)],
         ['Montant acheté', money(d.buyVal), c.achats.length + ' achat(s)'],
         ['Villages', String(c.villages.length), activeV + ' approuvé(s) BM'],
         ['RT', String(c.rts.length), activeRt + ' confirmé(s)'],
         ['Producteurs recensés', String(c.farmers.length), 'Farmer Registry']
       ]) +
+      kpis(fieldProgress(c, fieldGlobalScope())) +
       /* Canaux AFLP 2027 : un producteur n'est compté qu'une fois (affiliation principale). */
       '<div id="fbChannelKpis"></div>' +
       kpis([
@@ -2847,11 +2891,12 @@ function renderPurchases(sub, farmerId) {
       kpis([
         ['Volume jour', mt(d.dayKg), 'dernières 24 h'],
         ['Volume semaine', mt(d.weekKg), '7 derniers jours'],
-        ['Volume campagne ' + campCode(), mt(d.buyKg), OBJECTIF_CAMPAGNE_MT > 0 ? num((d.buyKg / 1000) / OBJECTIF_CAMPAGNE_MT * 100, 1) + ' % de ' + num(OBJECTIF_CAMPAGNE_MT) + ' MT' : 'objectif à saisir (Campagnes)'],
+        ['Achats terrain saisis ' + campCode(), mt(d.buyKg), 'hors achats rejetés'],
         ['Valeur', money(d.buyVal), c.achats.length + ' achat(s)'],
         ['Producteurs vendeurs', String(Object.keys(c.achats.reduce(function (m, a) { if (a.producteur_id) m[a.producteur_id] = 1; return m; }, {})).length), 'campagne'],
         ['RT actifs', String(Object.keys(d.byRtBuy).length), 'avec au moins un achat']
       ]) +
+      kpis(fieldProgress(c, fieldGlobalScope())) +
       '<section class="card"><div class="card-head"><div><h2>Filtres</h2></div></div><div class="ops-form-grid">' +
       field('Village', '<select id="bfVillage"><option value="">Tous</option>' + villages + '</select>') +
       field('Statut', '<select id="bfStatut"><option value="">Tous</option>' +
@@ -2873,7 +2918,7 @@ function renderPurchases(sub, farmerId) {
         return true;
       });
       document.getElementById('buyTable').innerHTML = table(
-        ['Date', 'Farmer ID', 'Producteur', 'RT', 'Village', 'Cluster', 'Poids net', 'Sacs', 'Prix', 'Montant', 'Paiement', 'Validation', 'Stock'],
+        ['Date', 'Farmer ID', 'Producteur', 'RT', 'Village', 'Cluster', 'Poids net', 'Source du poids', 'Sacs', 'Prix', 'Montant', 'Mode paiement', 'État caisse', 'N° reçu', 'Validation', 'Stock'],
         list.slice(0, 200).map(function (a) {
           var ff = c.farmers.filter(function (x) { return x.producteur_id === a.producteur_id; })[0];
           var rr = c.rm[a.rt_id], vv = c.vm[a.village_id];
@@ -2881,9 +2926,10 @@ function renderPurchases(sub, farmerId) {
             '<td>' + (ff ? '<a class="ops-link" href="#farmers/' + encodeURIComponent(ff.producteur_id) + '"><b>' + esc(a.producteur_nom || '—') + '</b></a>' : '<b>' + esc(a.producteur_nom || '—') + '</b>') + '</td>' +
             '<td>' + (rr ? rtLink(rr) : esc(a.rt_nom || '—')) + '</td>' +
             '<td>' + (vv ? villageLink(vv) : esc(a.village_nom || '—')) + '</td><td>' + esc(a.cluster || '—') + '</td>' +
-            '<td>' + num(a.poids_net) + ' kg</td><td>' + n(a.nb_sacs) + '</td>' +
+            '<td>' + num(a.poids_net) + ' kg</td><td>' + esc(weightLabel(a.weight_source)) + '</td><td>' + n(a.nb_sacs) + '</td>' +
             '<td>' + num(a.prix_kg) + ' /kg</td><td>' + money(a.montant) + '</td>' +
-            '<td>' + esc(a.mode_paiement || '—') + '</td><td>' + badge(a.statut_validation) + '</td>' +
+            '<td>' + esc(a.mode_paiement || '—') + '</td><td>' + badge(a.cash_statut || 'Non renseigné') + '</td>' +
+            '<td>' + esc(a.numero_recu || 'Non renseigné') + '</td><td>' + badge(a.statut_validation) + '</td>' +
             '<td>' + badge(a.stock_statut) + '</td></tr>';
         }));
     }

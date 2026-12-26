@@ -1,0 +1,42 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const source = fs.readFileSync(new URL('../operations/field-buying.js', import.meta.url),'utf8');
+const rows = [{level:'CAMPAIGN',ref_id:'',target_mt:40000},{level:'CHANNEL',ref_id:'LBA',target_mt:37000},{level:'CHANNEL',ref_id:'AFLP_DIRECT',target_mt:2700},{level:'CHANNEL',ref_id:'COOPERATIVE',target_mt:300}, ...Array.from({length:6},(_,i)=>({level:'CLUSTER',ref_id:'TEST'+i,target_mt:500}))].map(x=>({...x,campaign_id:'TEST-CAMPAIGN'}));
+const mk=(channel, kg, extra={})=>({id:'SYNTH-'+kg,campaign_id:'TEST-CAMPAIGN',sourcing_channel:channel,poids_net:kg,stock_statut:'Entrée RT',statut_validation:'À valider',mode_paiement:'Cash',weight_source:'ESTIMATED',numero_recu:'TEST-001',cash_statut:'Non réconcilié',...extra});
+function clean(s){return s.replace(/[\u00a0\u202f]/g,' ')}
+async function render({targets=rows,achats=[],role='Branch Manager',offline=null,route='#purchases'}={}) {
+ const nodes=new Map(), queries=[];
+ const db={campaign_targets:targets,achats,villages_light_v:[],rt_light_v:[],farmer_passport_summary_v:[],aflp_zones:[],aflp_clusters:[]};
+ const node=id=>{if(!nodes.has(id))nodes.set(id,{innerHTML:'',addEventListener(){}});return nodes.get(id)};
+ const client={from(table){let filters=[];let a={select(cols){queries.push({table,cols});return a},eq(k,v){filters.push([k,v]);return a},limit(){return a},order(){return a},range(){return a},then(resolve,reject){return Promise.resolve({data:(db[table]||[]).filter(x=>filters.every(([k,v])=>x[k]===v))}).then(resolve,reject)}};return a}};
+ const ctx={document:{readyState:'loading',addEventListener(){},getElementById:node},location:{hash:route},console,clearInterval,setInterval,setTimeout,ANAGROCI_AUTH:{profile:{role}},ANAGROCI_CAMPAIGN:{id:()=> 'TEST-CAMPAIGN',code:()=> 'TEST-2027'},ANAGROCI_SUPABASE_URL:'http://127.0.0.1',ANAGROCI_SUPABASE_ANON:'synthetic-only',supabase:{createClient:()=>client}};
+ if(offline)ctx.ANAGROCI_OFFLINE={isOnline:()=>false,getBundle:async()=>offline};
+ ctx.window=ctx;vm.createContext(ctx);vm.runInContext(source,ctx);
+ await ctx.ANAGROCI_OPS_ROUTE();const html=clean(node('opsRouteView').innerHTML), table=clean(node('buyTable').innerHTML);
+ assert.ok(!html.includes('Rubrique indisponible'),html);
+ return {html,table,queries};
+}
+let count=0; const check=(v,m)=>{assert.ok(v,m);count++};
+let r=await render();
+check(r.html.includes('0 % de 2 700 MT'),'direct zero');
+check(r.html.includes('objectif 300 MT'),'coop objective');
+check(r.html.includes('3 000 MT'),'AFLP total');
+check(!r.html.includes('40 000')&&!r.html.includes('6 000'),'no global or duplicate totals');
+check(r.queries.find(q=>q.table==='achats').cols.includes('sourcing_channel'),'historical channel read');
+r=await render({achats:[mk('AFLP_DIRECT',270000),mk('COOPERATIVE',60000),mk('AFLP_DIRECT',999999,{rejet:true})]});
+check(r.html.includes('10 % de 2 700 MT'),'direct excludes coop/rejected');
+check(r.html.includes('60 MT'),'coop purchases separate');
+check(r.html.includes('livraisons consolidées non incluses'),'mode B limitation');
+check(r.table.includes('Estimé')&&r.table.includes('Non réconcilié')&&r.table.includes('TEST-001'),'source, cash state, receipt shown');
+r=await render({targets:rows.filter(x=>x.level!=='CHANNEL')});
+check(r.html.includes('objectif non renseigné')&&!r.html.includes('40 000'),'missing channel: no global fallback');
+r=await render({achats:[mk(null,0)]});
+check(r.html.includes('Achats sans canal identifié')&&r.html.includes('canal à vérifier'),'unknown zero volume flagged');
+r=await render({role:'Unit Head'});
+check(!r.html.includes('2 700')&&!r.html.includes('3 000'),'restricted roles no global comparator');
+r=await render({route:'#overview'});
+check(r.html.includes('0 % de 2 700 MT')&&r.html.includes('3 000 MT'),'overview corrected');
+r=await render({offline:{targetCampaignId:'ANOTHER-CAMPAIGN',campaignTargets:rows,achats:[],villages:[],rts:[],farmers:[],clusters:[],vm:{},rm:{}}});
+check(r.html.includes('objectif non renseigné')&&!r.html.includes('2 700'),'stale offline target cannot cross campaign');
+console.log('Field Buying native route DOM-double: '+count+' checks OK');
