@@ -55,7 +55,7 @@ test('a captured point is never auto-verified',()=>{
   assert.doesNotMatch(pc,/gps_verified_area/);
 });
 test('browser cache bust after code changes',()=>{
-  assert.match(html,/field-buying\.js\?v=20261226-caisse-tabs-read-1/);
+  assert.match(html,/field-buying\.js\?v=20261226-caisse-pilote-proof-1/);
   assert.match(html,/parcelles\.js\?v=20261211-sans-reseau-1/);
   assert.match(html,/parcelles-coeur\.js\?v=20261211-sans-reseau-1/);
   assert.match(html,/parcelles\.css\?v=20261211-sans-reseau-1/);

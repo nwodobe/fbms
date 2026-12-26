@@ -1,0 +1,192 @@
+-- STAGING ONLY. Payment in full only, existing purchase amount and exact receipt;
+-- successful individual Wave transfer or signed cash receipt attesting actual delivery.
+begin;
+alter table private.aflp_rt_cash_pilot
+ add column payment_policy_ref text,
+ add column payment_policy_at timestamptz,
+ add constraint aflp_cash_payment_policy_audit check((payment_enabled and length(btrim(coalesce(payment_policy_ref,'')))>0 and payment_policy_at is not null) or (not payment_enabled and payment_policy_ref is null and payment_policy_at is null));
+create function private.aflp_cash_enable_payments(c uuid,r text,decision_ref text) returns void
+language plpgsql volatile security definer set search_path=pg_catalog,public,private as $$
+begin
+ if length(btrim(coalesce(decision_ref,'')))<1 then raise exception 'Référence de procédure paiement approuvée requise.';end if;
+ if not private.aflp_cash_pilot_lock(c,r) or private.aflp_cash_scope_valid(c,r,true) is not true then raise exception 'Compte pilote non actif ou non valide.' using errcode='42501';end if;
+ update private.aflp_rt_cash_pilot set payment_enabled=true,payment_policy_ref=btrim(decision_ref),payment_policy_at=now() where campaign_id=c and rt_id=r and not payment_enabled;
+ if not found and not exists(select 1 from private.aflp_rt_cash_pilot where campaign_id=c and rt_id=r and payment_policy_ref=btrim(decision_ref)) then raise exception 'Politique paiement déjà auditée, contrôle humain nécessaire.';end if;
+end $$;
+revoke all on function private.aflp_cash_enable_payments(uuid,text,text) from public,anon,authenticated,service_role;
+
+create function public.aflp_rt_cash_record_payment_attested(p_campaign uuid,p_rt text,p_purchase uuid,p_amount numeric,p_date date,p_method text,p_reference text,p_attested boolean,p_document_reference text,p_request uuid)
+returns jsonb language plpgsql volatile security definer set search_path=pg_catalog,public,private,auth as $$
+declare ref text;doc text;system text;source_prefix text;purchase public.achats%rowtype; existing public.aflp_rt_cash_events%rowtype;prior public.aflp_rt_cash_evidence%rowtype;result jsonb;
+begin
+ perform private.aflp_cash_require_write(p_campaign,p_rt,'PAYMENT');
+ ref:=upper(btrim(coalesce(p_reference,'')));doc:=btrim(coalesce(p_document_reference,''));
+ system:=case p_method when 'WAVE' then 'WAVE' when 'CASH' then 'CASH_RECEIPT' end;
+ source_prefix:=case p_method when 'WAVE' then 'PAIEMENT PRODUCTEUR WAVE INTEGRAL REUSSI (ATTESTATION CHEF; SANS VERIFICATION AUTOMATIQUE) :' when 'CASH' then 'RECU ACHAT SIGNE REMISE ESPECES INTEGRALE (ATTESTATION CHEF; SANS VERIFICATION AUTOMATIQUE) :' end;
+ if system is null or p_attested is not true or length(ref) not between 1 and 200 or length(doc) not between 1 and 200 or upper(doc) is distinct from ref or p_request is null or p_purchase is null or p_amount is null or p_amount<=0 or p_amount<>trunc(p_amount) or p_amount>9007199254740991 or p_date is null or p_date>current_date then
+   raise exception 'Attestation de paiement producteur intégral réussi, achat, références et montant/date requis.' using errcode='22023';
+ end if;
+ select * into purchase from public.achats a where a.id=p_purchase for share;
+ if purchase.id is null or purchase.campaign_id is distinct from p_campaign or purchase.rt_id is distinct from p_rt or coalesce(purchase.rejet,false) or upper(coalesce(purchase.statut_validation,'')) in ('REJETE','REJETÉ','ANNULE','ANNULÉ') then raise exception 'Achat exact non concordant ou rejeté.' using errcode='23514';end if;
+ if purchase.montant is distinct from p_amount then raise exception 'Paiement partiel ou montant non concordant : achat reste engagé, aucun paiement enregistré.' using errcode='23514';end if;
+ if upper(btrim(coalesce(purchase.mode_paiement,''))) is distinct from p_method then raise exception 'Mode de paiement non concordant avec achat : contrôle du justificatif requis.' using errcode='23514';end if;
+ if p_date<purchase.date or not exists(select 1 from public.aflp_rt_cash_opening o where o.campaign_id=p_campaign and o.rt_id=p_rt and p_date>=o.coverage_start) then raise exception 'Date de paiement non concordante avec achat/couverture.' using errcode='23514';end if;
+ if p_method='CASH' and (nullif(btrim(coalesce(purchase.numero_recu,'')),'') is null or ref is distinct from upper(btrim(purchase.numero_recu)) or upper(doc) is distinct from ref) then raise exception 'Le reçu espèces signé doit correspondre au numéro du reçu de cet achat exact.' using errcode='23514';end if;
+ perform pg_advisory_xact_lock(hashtextextended(p_campaign::text||':'||p_rt,0));
+ perform pg_advisory_xact_lock(hashtextextended(ref,1));
+ select * into existing from public.aflp_rt_cash_events where request_id=p_request;
+ if existing.id is not null then
+   if existing.campaign_id=p_campaign and existing.rt_id=p_rt and existing.kind='PAYMENT' and existing.purchase_id=p_purchase and existing.proof_system=system and existing.amount_xof=p_amount and existing.transaction_date=p_date and existing.ref_key=ref and exists(select 1 from public.aflp_rt_cash_evidence q where q.id=existing.evidence_id and(q.source_event_id<>'MANUAL-PAYMENT:'||p_request::text or q.attested_source=source_prefix||doc)) then
+    return jsonb_build_object('id',existing.id,'status','ALREADY_RECORDED','proof_level','PRODUCER_PAYMENT_ATTESTED');
+   end if;
+   raise exception 'Requête déjà utilisée ; vérifier le doublon.' using errcode='23505';
+ end if;
+ if exists(select 1 from public.aflp_rt_cash_events e where e.purchase_id=p_purchase) then raise exception 'Achat déjà payé : aucun second paiement.' using errcode='23505';end if;
+ select * into prior from public.aflp_rt_cash_evidence q where q.proof_system=system and q.ref_key=ref order by q.seq desc limit 1;
+ if prior.id is not null then
+   if prior.campaign_id is distinct from p_campaign or prior.rt_id is distinct from p_rt or prior.kind<>'PAYMENT' or prior.purchase_id is distinct from p_purchase or prior.status<>'SUCCESS' or prior.amount_xof<>p_amount or prior.transaction_date<>p_date then
+     raise exception 'Preuve de paiement connue non concordante, partielle, en attente ou échouée : achat reste réservé.' using errcode='23514';
+   end if;
+   if exists(select 1 from public.aflp_rt_cash_events e where e.proof_system=system and e.ref_key=ref) then raise exception 'Référence de paiement déjà enregistrée.' using errcode='23505';end if;
+ else
+   insert into public.aflp_rt_cash_evidence(source_event_id,campaign_id,rt_id,kind,purchase_id,proof_system,reference,amount_xof,transaction_date,status,attested_source)
+   values('MANUAL-PAYMENT:'||p_request::text,p_campaign,p_rt,'PAYMENT',p_purchase,system,btrim(p_reference),p_amount,p_date,'SUCCESS',source_prefix||doc);
+ end if;
+ -- Reservation already accounted in purchases; the proof changes cash-paid status
+ -- but does not subtract the commitment a second time.
+ result:=private.aflp_cash_record_internal(p_campaign,p_rt,'PAYMENT',p_amount,p_date,ref,p_request,p_purchase);
+ return result||jsonb_build_object('proof_level',case when prior.id is null then 'PRODUCER_PAYMENT_ATTESTED' else 'SOURCE_REGISTER_ATTESTED' end);
+end $$;
+revoke all on function public.aflp_rt_cash_record_payment_attested(uuid,text,uuid,numeric,date,text,text,boolean,text,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.aflp_rt_cash_record_payment_attested(uuid,text,uuid,numeric,date,text,text,boolean,text,uuid) to authenticated;
+
+-- There is no generic proof bypass in the human-approved model.
+create or replace function public.aflp_rt_cash_record(p_campaign uuid,p_rt text,p_kind text,p_amount numeric,p_date date,p_reference text,p_request uuid,p_purchase uuid default null)
+returns jsonb language plpgsql volatile security definer set search_path=pg_catalog,public,private,auth as $$
+begin
+ perform private.aflp_cash_require_write(p_campaign,p_rt,p_kind);
+ raise exception 'Caisse RT : utiliser exclusivement les saisies dédiées avec attestation du justificatif.' using errcode='42501';
+end $$;
+revoke all on function public.aflp_rt_cash_record(uuid,text,text,numeric,date,text,uuid,uuid) from public,anon,authenticated,service_role;
+create or replace function public.aflp_rt_cash_history(p_campaign uuid,p_rt text,p_kind text,p_query text,p_page int default 0)
+returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public,private,auth as $$
+declare cl text; j jsonb;
+begin
+ perform private.aflp_cash_require_read(p_campaign,p_rt,false);
+ cl:=private.aflp_rt_cash_scope(p_campaign,p_rt,false);
+ if p_kind not in ('ALL','FUNDING','PAYMENT','RETURN') or p_page is null or p_page<0 or p_page>100000 then raise exception 'Filtre invalide';end if;
+ with matching as (select e.id,e.rt_id,e.kind,e.amount_xof,e.transaction_date,e.reference,e.proof_system,e.purchase_id,
+  p.paper_reference, e.recorded_at,e.recorded_by,q.attested_source,
+  case when q.source_event_id like 'MANUAL-PAYMENT:%' then 'PRODUCER_PAYMENT_ATTESTED' when q.source_event_id like 'MANUAL-RETURN:%' then 'FINANCE_RETURN_ATTESTED' when q.source_event_id like 'MANUAL-FINANCE:%' then 'OPERATOR_ATTESTED' else 'SOURCE_REGISTER_ATTESTED' end as proof_level
+  from public.aflp_rt_cash_events e join public.aflp_rt_cash_evidence q on q.id=e.evidence_id left join public.aflp_rt_cash_paper p on p.event_id=e.id
+  where e.campaign_id=p_campaign and (p_rt is null or e.rt_id=p_rt) and (cl='*' or e.cluster_code=cl)
+   and (p_kind='ALL' or e.kind=p_kind) and (coalesce(btrim(p_query),'')='' or position(lower(btrim(p_query)) in lower(concat_ws(' ',e.reference,e.rt_id,e.transaction_date::text,p.paper_reference,q.attested_source)))>0)),
+ pg as (select * from matching order by transaction_date desc,id desc limit 10 offset p_page*10)
+ select jsonb_build_object('total',(select count(*) from matching),'rows',coalesce(jsonb_agg(to_jsonb(pg) order by transaction_date desc,id desc),'[]'::jsonb)) into j from pg;
+ return j;
+end $$;
+create or replace function private.aflp_cash_guard_final() returns trigger language plpgsql volatile security definer set search_path=pg_catalog,public,private as $$
+declare old_active boolean:=false; active boolean:=false; available numeric; existing_paid boolean; retry public.achats%rowtype;
+begin
+ if tg_op<>'INSERT' then old_active:=private.aflp_cash_pilot_lock(old.campaign_id,old.rt_id);end if;
+ if tg_op='DELETE' then
+  if old_active then raise exception 'Caisse RT : suppression interdite ; annulation auditée nécessaire.' using errcode='23514';end if;return old;
+ end if;
+ if tg_op='INSERT' or new.campaign_id is distinct from old.campaign_id or new.rt_id is distinct from old.rt_id then active:=private.aflp_cash_pilot_lock(new.campaign_id,new.rt_id);else active:=old_active;end if;
+ if tg_op='UPDATE' and (old_active or active) and (new.campaign_id is distinct from old.campaign_id or new.rt_id is distinct from old.rt_id) then raise exception 'Caisse RT : modification de périmètre à auditer.' using errcode='23514';end if;
+ if not active then
+   if nullif(btrim(coalesce(new.rt_id,'')),'') is null and exists(
+     select 1 from private.aflp_rt_cash_pilot p join public.rt r on r.id=p.rt_id
+     where p.enabled and p.campaign_id=new.campaign_id and public.fb_rt_key(null,new.rt_nom)=public.fb_rt_key(null,r.nom)) then
+      raise exception 'Caisse RT : identifiant RT obligatoire pour compte pilote.' using errcode='23514';
+   end if;
+   return new;
+ end if;
+ -- Existing pilot controls remain active even after suspension or reference drift.
+ if private.aflp_cash_scope_valid(new.campaign_id,new.rt_id,false) is not true or not exists(
+   select 1 from private.aflp_rt_cash_pilot p where p.campaign_id=new.campaign_id and p.rt_id=new.rt_id
+   and public.aflp_cluster_code(new.cluster)=p.cluster_code and new.village_id is not null
+   and private.aflp_cluster_du_village(new.village_id)=p.cluster_code
+   and exists(select 1 from public.villages v where v.id=new.village_id and not coalesce(v.deleted,false))
+ ) then raise exception 'Caisse RT : achat hors périmètre pilote validé.' using errcode='42501';end if;
+ -- Before INSERT ON CONFLICT, an existing stable local_id must not reserve twice.
+ -- The actual UPDATE arm is checked again; distinct payload refuses rather than repurposes.
+ if tg_op='INSERT' and nullif(btrim(coalesce(new.local_id,'')),'') is not null then
+   select * into retry from public.achats a where a.local_id=new.local_id;
+   if retry.id is not null then
+    if retry.campaign_id is distinct from new.campaign_id or retry.rt_id is distinct from new.rt_id or retry.montant is distinct from new.montant or retry.rejet is distinct from new.rejet or retry.statut_validation is distinct from new.statut_validation then
+      raise exception 'Caisse RT : identifiant local déjà utilisé ; vérifier le doublon.' using errcode='23505';end if;
+    available:=private.aflp_cash_capacity(new.campaign_id,new.rt_id,retry.id);
+   end if;
+ end if;
+ if auth.uid() is not null and (not exists(select 1 from public.profils p where p.user_id=auth.uid() and p.actif is true) or not exists(select 1 from public.rt r where r.id=new.rt_id and not coalesce(r.deleted,false) and private.farmer_registry_can_access_village(r.village_id,r.id) is true)) then
+   raise exception 'Caisse RT : achat hors périmètre du compte pilote.' using errcode='42501';
+ end if;
+ if tg_op='UPDATE' then
+  select exists(select 1 from public.aflp_rt_cash_events e where e.purchase_id=old.id) into existing_paid;
+  if existing_paid and (new.montant is distinct from old.montant or new.rejet is distinct from old.rejet or (upper(coalesce(new.statut_validation,'')) in ('REJETE','REJETÉ','ANNULE','ANNULÉ')) or new.numero_recu is distinct from old.numero_recu or new.mode_paiement is distinct from old.mode_paiement or new.producteur_id is distinct from old.producteur_id or new.date is distinct from old.date or new.poids_net is distinct from old.poids_net or new.prix_kg is distinct from old.prix_kg or new.cluster is distinct from old.cluster or new.village_id is distinct from old.village_id or new.cooperative_id is distinct from old.cooperative_id or new.sourcing_channel is distinct from old.sourcing_channel) then raise exception 'Caisse RT : achat payé, correction avec justificatif requise.' using errcode='23514';end if;
+  if new.montant is not distinct from old.montant and new.rejet is not distinct from old.rejet and new.statut_validation is not distinct from old.statut_validation then return new;end if;
+ end if;
+ if coalesce(new.rejet,false) or upper(coalesce(new.statut_validation,'')) in ('REJETE','REJETÉ','ANNULE','ANNULÉ') then return new;end if;
+ if exists(select 1 from private.aflp_rt_cash_pilot p where p.campaign_id=new.campaign_id and p.rt_id=new.rt_id and p.suspended) then raise exception 'Caisse RT : pilote suspendu ; rapprochement manuel requis.' using errcode='23514';end if;
+ available:=private.aflp_cash_capacity(new.campaign_id,new.rt_id,coalesce(retry.id,new.id));
+ if available is null then raise exception 'Caisse RT : disponible non établi ; rapprochement requis avant achat.' using errcode='23514';end if;
+ if new.montant is null or new.montant<=0 or new.montant<>trunc(new.montant) or new.montant>available then raise exception 'Caisse RT : financement complémentaire requis. Disponible: %, achat: %', available,new.montant using errcode='23514';end if;
+ return new;
+end $$;
+
+-- Human owner reconciliation only, NOT a payment RPC or a partial-payment feature.
+-- A Finance-confirmed partial amount physically moved outside FBMS is evidence of
+-- an anomaly, not an event 'paid'. Preserve full committed purchase amount and freeze.
+create function private.aflp_cash_flag_partial_payment(c uuid,r text,p_purchase uuid,p_actual numeric,p_date date,p_method text,p_reference text,p_finance_document_reference text,p_case_reference text,p_request uuid)
+returns jsonb language plpgsql volatile security definer set search_path=pg_catalog,public,private as $$
+declare a public.achats%rowtype;p private.aflp_rt_cash_pilot%rowtype;e public.aflp_rt_cash_evidence%rowtype;prior public.aflp_rt_cash_evidence%rowtype;system text;ref text;source text;
+begin
+ if not private.aflp_cash_pilot_lock(c,r) or private.aflp_cash_scope_valid(c,r,false) is not true then raise exception 'Compte pilote non accessible pour rapprochement.' using errcode='42501';end if;
+ select * into p from private.aflp_rt_cash_pilot where campaign_id=c and rt_id=r for update;
+ select * into a from public.achats where id=p_purchase for share;
+ system:=case p_method when 'WAVE' then 'WAVE' when 'CASH' then 'CASH_RECEIPT' end;
+ ref:=upper(btrim(coalesce(p_reference,'')));
+ if a.id is null or a.campaign_id is distinct from c or a.rt_id is distinct from r or coalesce(a.rejet,false) or upper(coalesce(a.statut_validation,'')) in ('REJETE','REJETÉ','ANNULE','ANNULÉ') or p_actual is null or p_actual<=0 or p_actual>=a.montant or p_actual<>trunc(p_actual) or p_date is null or p_date<a.date or p_date>current_date or system is null or length(ref) not between 1 and 200 or length(btrim(coalesce(p_finance_document_reference,''))) not between 1 and 200 or length(btrim(coalesce(p_case_reference,''))) not between 1 and 200 or p_request is null then raise exception 'Anomalie partielle : achat exact, montant réellement reçu inférieur au total, justificatif Finance et dossier requis.' using errcode='22023';end if;
+ if exists(select 1 from public.aflp_rt_cash_events x where x.purchase_id=p_purchase) then raise exception 'Achat déjà payé : utiliser une contestation auditée distincte.' using errcode='23514';end if;
+ source:='ANOMALIE PAIEMENT PARTIEL HORS FBMS CONFIRME FINANCE ; DOSSIER :'||btrim(p_case_reference)||' ; JUSTIFICATIF :'||btrim(p_finance_document_reference);
+ perform pg_advisory_xact_lock(hashtextextended(ref,1));
+ select * into e from public.aflp_rt_cash_evidence where source_event_id='PARTIAL-ANOMALY:'||p_request::text;
+ if e.id is not null then
+   if e.campaign_id=c and e.rt_id=r and e.purchase_id=p_purchase and e.amount_xof=p_actual and e.transaction_date=p_date and e.proof_system=system and e.ref_key=ref and e.attested_source=source then return jsonb_build_object('id',e.id,'status','ALREADY_FLAGGED');end if;
+   raise exception 'Dossier anomalie déjà utilisé.' using errcode='23505';
+ end if;
+ select * into prior from public.aflp_rt_cash_evidence x where x.proof_system=system and x.ref_key=ref order by x.seq desc limit 1;
+ if prior.id is not null and (prior.campaign_id is distinct from c or prior.rt_id is distinct from r or prior.purchase_id is distinct from p_purchase or prior.kind<>'PAYMENT' or prior.amount_xof<>p_actual or prior.transaction_date<>p_date or prior.source_event_id like 'PARTIAL-ANOMALY:%') then raise exception 'Référence anomalie déjà portée ou non concordante : rapprochement humain.' using errcode='23505';end if;
+ insert into public.aflp_rt_cash_evidence(source_event_id,campaign_id,rt_id,kind,purchase_id,proof_system,reference,amount_xof,transaction_date,status,attested_source)
+ values('PARTIAL-ANOMALY:'||p_request::text,c,r,'PAYMENT',p_purchase,system,btrim(p_reference),p_actual,p_date,'SUCCESS',source) returning * into e;
+ if not p.suspended then perform private.aflp_cash_suspend(c,r,'ANOMALIE PARTIELLE '||btrim(p_case_reference));end if;
+ return jsonb_build_object('id',e.id,'status','FLAGGED_SUSPENDED','paid',false,'committed_amount',a.montant,'proved_external_partial',p_actual);
+end $$;
+revoke all on function private.aflp_cash_flag_partial_payment(uuid,text,uuid,numeric,date,text,text,text,text,uuid) from public,anon,authenticated,service_role;
+create or replace function public.aflp_rt_cash_purchases(p_campaign uuid,p_rt text,p_query text,p_page int default 0)
+returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public,private,auth as $$
+declare cl text; j jsonb;
+begin
+ perform private.aflp_cash_require_read(p_campaign,p_rt,false);
+ cl:=private.aflp_rt_cash_scope(p_campaign,p_rt,false);
+ if p_page is null or p_page<0 or p_page>100000 then raise exception 'Filtre invalide';end if;
+ with matching as (
+ select a.id,a.rt_id,a.date,a.montant,a.numero_recu,a.mode_paiement,a.statut_validation,
+ coalesce(part.reference,e.reference) as payment_reference,part.amount_xof as partial_evidence_amount,part.proof_count as partial_evidence_count,part.attested_source as partial_evidence_source,
+ case when part.id is not null then 'PARTIAL_CONFIRMED_ANOMALY' when e.id is not null and a.montant=e.amount_xof and a.campaign_id=e.campaign_id and a.rt_id=e.rt_id and not coalesce(a.rejet,false)
+  and exists(select 1 from public.aflp_rt_cash_evidence q where q.id=e.evidence_id and q.seq=(select max(t.seq) from public.aflp_rt_cash_evidence t where t.proof_system=q.proof_system and t.ref_key=q.ref_key)) then 'PROOF_RECORDED'
+ when e.id is not null then 'PROOF_TO_REVIEW'
+ when exists(select 1 from public.aflp_rt_cash_evidence q where q.purchase_id=a.id and q.campaign_id=a.campaign_id and q.rt_id=a.rt_id and q.amount_xof=a.montant and q.status='UNPAID'
+  and q.seq=(select max(t.seq) from public.aflp_rt_cash_evidence t where t.proof_system=q.proof_system and t.ref_key=q.ref_key)) then 'UNPAID_ATTESTED'
+ else 'NOT_ESTABLISHED' end as payment_evidence
+ from public.achats a join public.aflp_rt_cash_rts(p_campaign) r on r.rt_id=a.rt_id
+ left join public.aflp_rt_cash_events e on e.purchase_id=a.id and e.campaign_id=a.campaign_id and e.rt_id=a.rt_id
+ left join lateral (select q.id,q.reference,q.amount_xof,q.attested_source,count(*) over() as proof_count from public.aflp_rt_cash_evidence q where q.campaign_id=a.campaign_id and q.rt_id=a.rt_id and q.purchase_id=a.id and q.source_event_id like 'PARTIAL-ANOMALY:%' order by q.seq desc limit 1) part on true
+ where a.campaign_id=p_campaign and (p_rt is null or a.rt_id=p_rt) and not coalesce(a.rejet,false)
+  and (coalesce(btrim(p_query),'')='' or position(lower(btrim(p_query)) in lower(concat_ws(' ',a.numero_recu,a.rt_id,a.date::text,e.reference,part.reference)))>0)
+ ), pg as (select * from matching order by date desc,id desc limit 10 offset p_page*10)
+ select jsonb_build_object('total',(select count(*) from matching),'rows',coalesce(jsonb_agg(to_jsonb(pg) order by date desc,id desc),'[]'::jsonb)) into j from pg;
+ return j;
+end $$;
+commit;

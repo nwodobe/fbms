@@ -698,7 +698,6 @@ function cashAuditView(data, rtId) {
     '<div class="ops-actions" style="margin:8px 0"><button type="button" class="btn secondary" id="cashAuditPrev" disabled>Précédent</button><button type="button" class="btn secondary" id="cashAuditNext" '+(first.max?'':'disabled')+'>Suivant</button><span id="cashAuditCount" class="muted">'+num(first.count)+' ligne(s) lue(s)</span></div>'+
     '<div id="cashAuditResults">'+first.html+'</div></section>';
 }
-
 /* Les cinq onglets lisent uniquement le résultat de cashAuditData. Aucun RPC
    financier ni option navigateur ne peut activer une écriture sur cette route. */
 var cashAuditTabs=[['home','Accueil'],['advance','Avances'],['purchase','Achats payés'],['return','Restitutions'],['history','Historique']];
@@ -4944,9 +4943,31 @@ function openBagAllocation() {
 /* --------------------------------------------------------------- Caisse & Avances */
 
 function renderCash() {
-  var title='Caisse & Avances', subtitle='Avances, achats, preuves et solde financier RT.';
-  paint(head(title,subtitle)+skeletonPage(5));
-  return cashAuditData().then(function(data){paint(head(title,subtitle)+cashAuditTabbedView(data));cashAuditTabsBind(data);});
+  var campaign=campId(),token=renderToken;
+  function live(){return token===renderToken&&routeParts()[0]==='cash'&&campId()===campaign;}
+  function fallback(returnToPilot){
+    if(!live())return Promise.resolve();
+    var title='Caisse & Avances', subtitle='Avances, achats, preuves et solde financier RT.';
+    paint(head(title,subtitle)+skeletonPage(5));
+    return cashAuditData().then(function(data){if(live()){paint(head(title,subtitle)+(returnToPilot===true?'<div class="ops-actions"><button type="button" class="btn secondary" id="cashAuditOpenPilot">Retour à la caisse pilote</button></div>':'')+cashAuditTabbedView(data));cashAuditTabsBind(data);var back=document.getElementById('cashAuditOpenPilot');if(returnToPilot===true&&back)back.addEventListener('click',function(){if(live())return renderCash();});}});
+  }
+  // Only server capability can open the operational pilot. No client flag,
+  // no cached capability, no capabilities RPC when offline or wrong role.
+  function online(){return !(global.ANAGROCI_OFFLINE&&!global.ANAGROCI_OFFLINE.isOnline());}
+  var role=currentRole();
+  if(!campaign||!online()||['Unit Head','Branch Manager'].indexOf(role)<0||!global.ANAGROCI_RT_CASH_OPERATIONS)return fallback();
+  return client().then(function(c){
+    if(!c||typeof c.rpc!=='function')return fallback();
+    return c.rpc('aflp_rt_cash_capabilities',{p_campaign:campaign}).then(function(r){
+      if(!live())return;
+      var cap=r&&r.data;
+      if(r.error||!cap||cap.campaign_id!==campaign||cap.enabled!==true||!Array.isArray(cap.scopes)||!cap.scopes.length||!online()||currentRole()!==role)return fallback();
+      return global.ANAGROCI_RT_CASH_OPERATIONS.render({
+        campaignId:campaign,role:role,client:client,paint:paint,head:head,
+        online:online,capability:cap,onCapabilityLost:function(){return fallback(false);},onDeclarations:function(){return fallback(true);}
+      });
+    });
+  }).catch(function(){return fallback(false);});
 }
 
 /* ------------------------------------------------------- Synchronisation terrain */

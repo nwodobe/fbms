@@ -1,0 +1,7 @@
+-- HUMAN EMERGENCY STOP ONLY. Do not restore historical arithmetic or delete history.
+-- First disable the operational client entry point; keep legacy read-only.
+begin;
+update private.aflp_rt_cash_pilot set suspended=true,suspended_ref='SUSPENSION DE SECURITE / ROLLBACK',suspended_at=now(),version=version+1 where enabled and not suspended;
+revoke execute on function public.aflp_rt_cash_record(uuid,text,text,numeric,date,text,uuid,uuid),public.aflp_rt_cash_record_funding_attested(uuid,text,numeric,date,text,boolean,text,uuid),public.aflp_rt_cash_mark_paper(uuid,text,uuid),public.aflp_rt_cash_record_return_attested(uuid,text,numeric,date,text,text,boolean,text,uuid),public.aflp_rt_cash_record_payment_attested(uuid,text,uuid,numeric,date,text,text,boolean,text,uuid) from authenticated;
+commit;
+-- Human review of each scope and audited procedure required before reactivating.
