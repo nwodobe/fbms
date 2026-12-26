@@ -698,6 +698,84 @@ function cashAuditView(data, rtId) {
     '<div class="ops-actions" style="margin:8px 0"><button type="button" class="btn secondary" id="cashAuditPrev" disabled>Précédent</button><button type="button" class="btn secondary" id="cashAuditNext" '+(first.max?'':'disabled')+'>Suivant</button><span id="cashAuditCount" class="muted">'+num(first.count)+' ligne(s) lue(s)</span></div>'+
     '<div id="cashAuditResults">'+first.html+'</div></section>';
 }
+
+/* Les cinq onglets lisent uniquement le résultat de cashAuditData. Aucun RPC
+   financier ni option navigateur ne peut activer une écriture sur cette route. */
+var cashAuditTabs=[['home','Accueil'],['advance','Avances'],['purchase','Achats payés'],['return','Restitutions'],['history','Historique']];
+function cashAuditScoped(data,rt){
+  function scope(a){return a&&a.campaign_id===data.campaignId&&(!rt||a.rt_id===rt);}
+  return {avances:data.avances.filter(scope),achats:data.achats.filter(scope)};
+}
+function cashAuditTabbedView(data){
+  var d=cashAuditScoped(data,''), ids=Object.create(null);
+  d.avances.concat(d.achats).forEach(function(a){if(a.rt_id)ids[a.rt_id]=(a.rt_nom||'RT identifié')+' · '+(a.cluster||'—');});
+  var options=Object.keys(ids).sort(function(a,b){return ids[a].localeCompare(ids[b]);}).map(function(id){return '<option value="'+esc(id)+'">'+esc(ids[id])+'</option>';}).join('');
+  return (data.message?'<div class="notice warn">'+esc(data.message)+'</div>':'')+
+    '<section class="card"><div class="card-head"><div><h2>Caisse RT · campagne '+esc(campCode())+'</h2><p>Lecture seule · périmètre autorisé. Les déclarations ne sont pas des preuves de remise ou de paiement.</p></div></div>'+
+    '<div class="ops-actions" role="tablist" aria-label="Caisse et avances">'+cashAuditTabs.map(function(t,i){return '<button type="button" class="btn '+(i?'secondary':'primary')+'" role="tab" aria-selected="'+(!i)+'" aria-controls="cashAuditPanel" id="cashAuditTab_'+t[0]+'">'+t[1]+'</button>';}).join('')+'</div>'+
+    '<div class="ops-form-grid">'+field('Filtrer par RT','<select id="cashAuditRt"><option value="">Tous les RT autorisés</option>'+options+'</select>')+'</div></section>'+
+    '<div id="cashAuditPanel" role="tabpanel" aria-labelledby="cashAuditTab_home">'+cashAuditTabPanel(data,'','home')+'</div>';
+}
+function cashAuditTabPanel(data,rt,tab){
+  var d=cashAuditScoped(data,rt), sop=global.ANAGROCI_RT_SOP;
+  function card(title,hint,body){return '<section class="card"><div class="card-head"><div><h2>'+title+'</h2><p>'+hint+'</p></div></div>'+body+'</section>';}
+  if(tab==='home'){
+    if(!sop||!sop.declaredCash)return danger('Moteur de contrôle SOP indisponible : aucun solde officiel calculable.');
+    var report=sop.declaredCash(d.avances,d.achats,{campaignId:data.campaignId,rtId:rt||null,complete:data.complete}),open=Object.create(null);
+    d.avances.forEach(function(a){if(a.rt_id&&a.cycle_id&&!/^(ANNULE|REJET|VOID|CANCEL)/.test(normName(a.statut))&&/^(OPEN|EN COURS|ACTIF|ACTIVE)$/.test(normName(a.cycle_statut)))open[a.rt_id+'|'+a.cycle_id]=true;});
+    return card('Situation financière','Aucun montant confirmé n’est actuellement certifiable.',
+      kpis([['Avances réellement remises','Non renseigné','preuve Finance non établie'],['Achats réellement payés','Non renseigné','paiement effectif non établi'],['Fonds restitués','Non renseigné','registre des restitutions absent'],['Solde financier RT','Non renseigné','aucun solde officiel certifiable']])+
+      '<div class="notice info"><b>Déclarations seulement :</b> avances enregistrées : '+cashAuditValue(report.advanceRecorded)+' · achats saisis : '+cashAuditValue(report.purchaseRecorded)+'. Cycles en cours déclarés : '+(report.complete?num(Object.keys(open).length):'Non renseigné')+' · RT à contrôler : '+(report.complete?num(report.rows.length):'Non renseigné')+'.</div>'+
+      (report.orphans||report.invalid||report.duplicates?'<div class="notice warn">'+num(report.orphans)+' ligne(s) sans RT ou identifiant · '+num(report.invalid)+' anomalie(s) de valeur / doublon conflictuel · '+num(report.duplicates)+' doublon(s) à vérifier.</div>':'')+
+      '<p>Si une avance ou un achat est bloqué, contrôler les justificatifs et le rapprochement avec le chef d’unité. Les enlèvements ne déduisent jamais l’argent.</p><div class="ops-actions"><a class="btn secondary" href="./rt-sop-weekly-print.html" target="_blank" rel="noopener">Fiche hebdomadaire RT à imprimer</a></div>');
+  }
+  if(tab==='return')return card('Restitutions de fonds','Aucun registre de restitution confirmé disponible pour cette campagne.','<div class="notice info">Montant des fonds restitués : <b>Non renseigné</b>. Aucun retour ni solde n’est présumé.</div>');
+  var configs={
+    advance:['Avances déclarées','Le motif, le cycle et la source déclarée ne prouvent pas une remise de fonds.','Rechercher RT, date, cycle ou source'],
+    purchase:['Achats déclarés · paiement à vérifier','Mode, reçu ou validation ne constituent pas une preuve de paiement. Aucun achat n’est marqué payé par cet écran.','Rechercher un numéro de reçu'],
+    history:['Historique documentaire','Déclarations de campagne et états historiques séparés : la campagne des rapprochements n’est pas établie.','Rechercher RT, date, référence ou statut']
+  },c=configs[tab];
+  return card(c[0],c[1],'<div class="ops-form-grid">'+field(c[2],'<input id="cashAuditReceipt" type="search" placeholder="'+esc(c[2])+'">')+'</div>'+
+    '<div class="ops-actions" style="margin:8px 0"><button type="button" class="btn secondary" id="cashAuditPrev" disabled>Précédent</button><button type="button" class="btn secondary" id="cashAuditNext">Suivant</button><span id="cashAuditCount" class="muted"></span></div><div id="cashAuditResults"></div>');
+}
+function cashAuditTabRows(data,rt,tab,query,page){
+  if(tab==='purchase')return cashAuditPurchases(data,rt,query,page);
+  var d=cashAuditScoped(data,rt),needle=String(query||'').trim().toLowerCase(),rows=[],cols;
+  if(tab==='advance'){
+    cols=['Date','RT','Cluster','Montant saisi','Source','Motif','Cycle','Statut','Remise vérifiée'];
+    rows=d.avances.map(function(a){return {date:a.date,search:[a.date,a.rt_nom,a.cluster,a.source,a.motif,a.cycle_id,a.statut].join(' '),html:'<tr><td>'+date(a.date)+'</td><td>'+esc(a.rt_nom||'—')+'</td><td>'+esc(a.cluster||'—')+'</td><td>'+cashAuditValue(a.montant)+'</td><td>'+esc(a.source||'—')+'</td><td>'+esc(a.motif||'—')+'</td><td>'+esc(a.cycle_id||'—')+'</td><td>'+badge(a.cycle_statut||a.statut)+'</td><td>Non renseigné</td></tr>'};});
+  }else{
+    cols=['Date','RT','Nature','Montant déclaré','Référence / statut','Périmètre'];
+    var known=Object.create(null);
+    function entry(a,type,reference){
+      if(a.rt_id)known[a.rt_id]=a.rt_nom||'RT identifié';
+      rows.push({date:a.date,search:[a.date,a.rt_nom,type,reference].join(' '),html:'<tr><td>'+date(a.date)+'</td><td>'+esc(a.rt_nom||'—')+'</td><td>'+type+'</td><td>'+cashAuditValue(a.montant)+'</td><td>'+esc(reference||'—')+'</td><td>Campagne active · déclaration</td></tr>'});
+    }
+    d.avances.forEach(function(a){entry(a,'Avance déclarée',a.cycle_id||a.source);});
+    d.achats.forEach(function(a){entry(a,'Achat saisi',a.numero_recu);});
+    (data.recons||[]).forEach(function(r){if(!r.rt_id||!known[r.rt_id])return;rows.push({date:r.created_at,search:[r.created_at,known[r.rt_id],r.statut].join(' '),html:'<tr><td>'+date(r.created_at)+'</td><td>'+esc(known[r.rt_id])+'</td><td>Dernier état historique : '+esc(r.statut||'Non renseigné')+'</td><td>Non renseigné</td><td>À vérifier</td><td>campagne non établie</td></tr>'});});
+  }
+  rows=rows.filter(function(r){return !needle||r.search.toLowerCase().indexOf(needle)>=0;}).sort(function(a,b){return String(b.date||'').localeCompare(String(a.date||''));});
+  var max=Math.max(0,Math.ceil(rows.length/100)-1);page=Math.max(0,Math.min(max,page||0));
+  return {page:page,max:max,count:rows.length,html:table(cols,rows.slice(page*100,(page+1)*100).map(function(r){return r.html;}))+
+    (tab==='history'&&(data.recons==null||data.recons.length>=500)?'<p class="muted">Historique de rapprochement non disponible ou partiel : à vérifier.</p>':'')};
+}
+function cashAuditTabsBind(data){
+  var tab='home',rt='',panel=document.getElementById('cashAuditPanel'),select=document.getElementById('cashAuditRt');
+  if(!panel||!select)return;
+  function show(){
+    cashAuditTabs.forEach(function(t){var el=document.getElementById('cashAuditTab_'+t[0]);if(el){el.className='btn '+(t[0]===tab?'primary':'secondary');if(el.setAttribute)el.setAttribute('aria-selected',String(t[0]===tab));}});
+    if(panel.setAttribute)panel.setAttribute('aria-labelledby','cashAuditTab_'+tab);
+    panel.innerHTML=cashAuditTabPanel(data,rt,tab);
+    if(tab==='home'||tab==='return')return;
+    var search=document.getElementById('cashAuditReceipt'),prev=document.getElementById('cashAuditPrev'),next=document.getElementById('cashAuditNext'),box=document.getElementById('cashAuditResults'),info=document.getElementById('cashAuditCount'),page=0;
+    if(!search||!prev||!next||!box||!info)return;
+    function update(){var x=cashAuditTabRows(data,rt,tab,search.value,page);page=x.page;box.innerHTML=x.html;info.textContent=num(x.count)+' ligne(s) lue(s) · page '+(page+1)+' / '+(x.max+1)+(data.complete?'':' · lecture incomplète');prev.disabled=page===0;next.disabled=page===x.max;}
+    search.value='';search.addEventListener('input',function(){page=0;update();});prev.addEventListener('click',function(){page--;update();});next.addEventListener('click',function(){page++;update();});update();
+  }
+  cashAuditTabs.forEach(function(t){var el=document.getElementById('cashAuditTab_'+t[0]);if(el)el.addEventListener('click',function(){tab=t[0];show();});});
+  select.addEventListener('change',function(){rt=select.value;show();});show();
+}
 /* Règle caisse conservée : une nouvelle avance exige la réconciliation de la précédente. */
 function lastReconByRt(recons) {
   var m = {};
@@ -4866,16 +4944,9 @@ function openBagAllocation() {
 /* --------------------------------------------------------------- Caisse & Avances */
 
 function renderCash() {
-  /* Explicit opt-in for isolated staging only. Do not enable in production until evidence intake and guard review. */
-  if(global.ANAGROCI_RT_CASH_STAGE===true&&global.ANAGROCI_RT_CASH_OPERATIONS){
-    return global.ANAGROCI_RT_CASH_OPERATIONS.render({
-      campaignId:campId(),role:currentRole(),client:client,paint:paint,head:head,
-      online:function(){return !(global.ANAGROCI_OFFLINE&&!global.ANAGROCI_OFFLINE.isOnline());}
-    });
-  }
   var title='Caisse & Avances', subtitle='Avances, achats, preuves et solde financier RT.';
   paint(head(title,subtitle)+skeletonPage(5));
-  return cashAuditData().then(function(data){paint(head(title,subtitle)+cashAuditView(data,null));cashAuditBind(data,null);});
+  return cashAuditData().then(function(data){paint(head(title,subtitle)+cashAuditTabbedView(data));cashAuditTabsBind(data);});
 }
 
 /* ------------------------------------------------------- Synchronisation terrain */
