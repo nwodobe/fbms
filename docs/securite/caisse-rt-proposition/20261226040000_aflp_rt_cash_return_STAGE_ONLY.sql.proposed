@@ -1,0 +1,84 @@
+-- STAGING ONLY. Business rule validated: RT returns directly to Finance via Wave
+-- or cash with Finance signed receipt. Chef attests actual successful receipt.
+-- No Finance API/account, no RT account, no direct evidence writes by clients.
+begin;
+alter table private.aflp_rt_cash_pilot
+ add column return_policy_ref text,
+ add column return_policy_at timestamptz,
+ add constraint aflp_cash_return_policy_audit check((return_enabled and length(btrim(coalesce(return_policy_ref,'')))>0 and return_policy_at is not null) or (not return_enabled and return_policy_ref is null and return_policy_at is null));
+create function private.aflp_cash_enable_returns(c uuid,r text,decision_ref text) returns void
+language plpgsql volatile security definer set search_path=pg_catalog,public,private as $$
+begin
+ if length(btrim(coalesce(decision_ref,'')))<1 then raise exception 'Référence de procédure restitution approuvée requise.';end if;
+ if not private.aflp_cash_pilot_lock(c,r) or private.aflp_cash_scope_valid(c,r,true) is not true then raise exception 'Compte pilote non actif ou non valide.' using errcode='42501';end if;
+ update private.aflp_rt_cash_pilot set return_enabled=true,return_policy_ref=btrim(decision_ref),return_policy_at=now() where campaign_id=c and rt_id=r and not return_enabled;
+ if not found and not exists(select 1 from private.aflp_rt_cash_pilot where campaign_id=c and rt_id=r and return_policy_ref=btrim(decision_ref)) then raise exception 'Politique restitution déjà auditée, contrôle humain nécessaire.';end if;
+end $$;
+revoke all on function private.aflp_cash_enable_returns(uuid,text,text) from public,anon,authenticated,service_role;
+
+create function public.aflp_rt_cash_record_return_attested(p_campaign uuid,p_rt text,p_amount numeric,p_date date,p_method text,p_reference text,p_attested boolean,p_document_reference text,p_request uuid)
+returns jsonb language plpgsql volatile security definer set search_path=pg_catalog,public,private,auth as $$
+declare ref text; doc text; system text; source_prefix text; existing public.aflp_rt_cash_events%rowtype; prior public.aflp_rt_cash_evidence%rowtype; result jsonb;
+begin
+ perform private.aflp_cash_require_write(p_campaign,p_rt,'RETURN');
+ ref:=upper(btrim(coalesce(p_reference,'')));doc:=btrim(coalesce(p_document_reference,''));
+ system:=case p_method when 'WAVE' then 'WAVE' when 'CASH' then 'RETURN_RECEIPT' end;
+ source_prefix:=case p_method when 'WAVE' then 'RECEPTION FINANCE WAVE REUSSIE (ATTESTATION CHEF; SANS VERIFICATION AUTOMATIQUE) :' when 'CASH' then 'RECU FINANCE SIGNE ESPECES (ATTESTATION CHEF; SANS VERIFICATION AUTOMATIQUE) :' end;
+ if system is null or p_attested is not true or length(ref) not between 1 and 200 or length(doc) not between 1 and 200 or upper(doc) is distinct from ref or p_request is null or p_amount is null or p_amount<=0 or p_amount<>trunc(p_amount) or p_amount>9007199254740991 or p_date is null or p_date>current_date then
+   raise exception 'Attestation de réception Finance réussie, mode, références et montant/date concordants obligatoires.' using errcode='22023';
+ end if;
+ if not exists(select 1 from public.aflp_rt_cash_opening o where o.campaign_id=p_campaign and o.rt_id=p_rt and p_date>=o.coverage_start) then raise exception 'Date avant couverture attestée ; contrôle historique requis.' using errcode='23514';end if;
+ perform pg_advisory_xact_lock(hashtextextended(p_campaign::text||':'||p_rt,0));
+ perform pg_advisory_xact_lock(hashtextextended(ref,1));
+ select * into existing from public.aflp_rt_cash_events where request_id=p_request;
+ if existing.id is not null then
+   if existing.campaign_id=p_campaign and existing.rt_id=p_rt and existing.kind='RETURN' and existing.proof_system=system and existing.amount_xof=p_amount and existing.transaction_date=p_date and existing.ref_key=ref
+     and exists(select 1 from public.aflp_rt_cash_evidence q where q.id=existing.evidence_id and (q.source_event_id<>'MANUAL-RETURN:'||p_request::text or q.attested_source=source_prefix||doc)) then
+    return jsonb_build_object('id',existing.id,'status','ALREADY_RECORDED','proof_level','OPERATOR_ATTESTED');
+   end if;
+   raise exception 'Requête déjà utilisée ; vérifier le doublon.' using errcode='23505';
+ end if;
+ select * into prior from public.aflp_rt_cash_evidence q where q.proof_system=system and q.ref_key=ref order by q.seq desc limit 1;
+ if prior.id is not null then
+   if prior.campaign_id is distinct from p_campaign or prior.rt_id is distinct from p_rt or prior.kind<>'RETURN' or prior.status<>'SUCCESS' or prior.amount_xof<>p_amount or prior.transaction_date<>p_date then
+     raise exception 'Trace de réception connue non concordante, en attente ou échouée : ne pas déduire.' using errcode='23514';
+   end if;
+   if exists(select 1 from public.aflp_rt_cash_events e where e.proof_system=system and e.ref_key=ref) then raise exception 'Référence de restitution déjà enregistrée.' using errcode='23505';end if;
+ else
+   insert into public.aflp_rt_cash_evidence(source_event_id,campaign_id,rt_id,kind,proof_system,reference,amount_xof,transaction_date,status,attested_source)
+   values('MANUAL-RETURN:'||p_request::text,p_campaign,p_rt,'RETURN',system,btrim(p_reference),p_amount,p_date,'SUCCESS',source_prefix||doc);
+ end if;
+ -- Record an actual received amount even if negative available reveals an exception;
+ -- no invented receipt and no arbitrary blocking of a physical fact. Audit deficit.
+ result:=private.aflp_cash_record_internal(p_campaign,p_rt,'RETURN',p_amount,p_date,ref,p_request,null);
+ return result||jsonb_build_object('proof_level',case when prior.id is null then 'OPERATOR_ATTESTED' else 'SOURCE_REGISTER_ATTESTED' end);
+end $$;
+revoke all on function public.aflp_rt_cash_record_return_attested(uuid,text,numeric,date,text,text,boolean,text,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.aflp_rt_cash_record_return_attested(uuid,text,numeric,date,text,text,boolean,text,uuid) to authenticated;
+-- No direct generic RETURN bypass of reception attestation.
+create or replace function public.aflp_rt_cash_record(p_campaign uuid,p_rt text,p_kind text,p_amount numeric,p_date date,p_reference text,p_request uuid,p_purchase uuid default null)
+returns jsonb language plpgsql volatile security definer set search_path=pg_catalog,public,private,auth as $$
+begin
+ perform private.aflp_cash_require_write(p_campaign,p_rt,p_kind);
+ if p_kind='FUNDING' then raise exception 'Caisse RT : utiliser exclusivement la saisie Wave avec attestation du justificatif Finance.' using errcode='42501';end if;
+ if p_kind='RETURN' then raise exception 'Caisse RT : utiliser exclusivement la restitution avec attestation de réception Finance.' using errcode='42501';end if;
+ return private.aflp_cash_record_internal(p_campaign,p_rt,p_kind,p_amount,p_date,p_reference,p_request,p_purchase);
+end $$;
+create or replace function public.aflp_rt_cash_history(p_campaign uuid,p_rt text,p_kind text,p_query text,p_page int default 0)
+returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public,private,auth as $$
+declare cl text; j jsonb;
+begin
+ perform private.aflp_cash_require_read(p_campaign,p_rt,false);
+ cl:=private.aflp_rt_cash_scope(p_campaign,p_rt,false);
+ if p_kind not in ('ALL','FUNDING','PAYMENT','RETURN') or p_page is null or p_page<0 or p_page>100000 then raise exception 'Filtre invalide';end if;
+ with matching as (select e.id,e.rt_id,e.kind,e.amount_xof,e.transaction_date,e.reference,e.proof_system,e.purchase_id,
+  p.paper_reference, e.recorded_at,e.recorded_by,q.attested_source,
+  case when q.source_event_id like 'MANUAL-FINANCE:%' or q.source_event_id like 'MANUAL-RETURN:%' then 'OPERATOR_ATTESTED' else 'SOURCE_REGISTER_ATTESTED' end as proof_level
+  from public.aflp_rt_cash_events e join public.aflp_rt_cash_evidence q on q.id=e.evidence_id left join public.aflp_rt_cash_paper p on p.event_id=e.id
+  where e.campaign_id=p_campaign and (p_rt is null or e.rt_id=p_rt) and (cl='*' or e.cluster_code=cl)
+   and (p_kind='ALL' or e.kind=p_kind) and (coalesce(btrim(p_query),'')='' or position(lower(btrim(p_query)) in lower(concat_ws(' ',e.reference,e.rt_id,e.transaction_date::text,p.paper_reference,q.attested_source)))>0)),
+ pg as (select * from matching order by transaction_date desc,id desc limit 10 offset p_page*10)
+ select jsonb_build_object('total',(select count(*) from matching),'rows',coalesce(jsonb_agg(to_jsonb(pg) order by transaction_date desc,id desc),'[]'::jsonb)) into j from pg;
+ return j;
+end $$;
+commit;

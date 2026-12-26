@@ -59,6 +59,12 @@ jobs:
         run: node tests/sacherie-inventaires-periodicite.mjs
       - name: Recherche et pagination serveur du journal
         run: node tests/sacherie-journal-recherche.mjs
+      - name: Assertions caisse RT et repli lecture seule
+        run: |
+          node tests/rt-cash-declarations.mjs
+          node tests/rt-cash-stage-disabled.mjs
+          node tests/rt-cash-route.mjs
+          node --check operations/rt-cash-operations.js
       - name: Assertions Offline First terrain
         run: node tests/offline-field-static.mjs
       - name: Syntaxe JavaScript Operations
