@@ -3255,7 +3255,7 @@ function renderDailyBuying(){
         });
         return Promise.all([
           dailyRead(cl,'aflp_clusters','code,label,aliases,active',function(r){return r.eq('active',true);},['code'],100),
-          dailySafe(dailyRead(cl,'villages_light_v','id,village,cluster,cluster_code,deleted',function(r){return r.eq('deleted',false);},['id'],1000)),
+          dailySafe(dailyRead(cl,'villages_light_v','id,village,cluster,cluster_code,deleted',null,['id'],1000)),
           dailySafe(dailyRead(cl,'achats','id,date,cluster,rt_id,sourcing_channel,rejet,poids_net,montant,numero_recu,qualite_statut,statut_validation,prix_hors_bareme',function(r){return r.eq('campaign_id',cid).eq('date',day);},['id'],50000)),
           dailySafe(rpc('aflp_rt_cash_report')),
           dailySafe(rpc('aflp_rt_cash_available')),
