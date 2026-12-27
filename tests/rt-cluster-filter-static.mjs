@@ -272,3 +272,52 @@ assert.match(dailySource,/field_stock_balance_v/);
 assert.match(dailySource,/field_shipments/);
 assert.match(dailySource,/actualis|Actualis/);
 console.log('bilan-quotidien-achats: 45 assertions synthétiques passées');
+
+/* Entrée réelle du rendu via client et DOM fictifs : aucune donnée réelle. */
+const renderHarness = `
+let capCalls=0,reads=0,output='',handlers={},role='Branch Manager',isOnline=true;
+var global={ANAGROCI_OFFLINE:{isOnline:()=>isOnline}};
+var renderToken=1;
+function render(){return renderDailyBuying()}
+function campId(){return 'camp-demo'}
+function campCode(){return '0002'}
+function routeParts(){return ['purchases','daily']}
+function currentRole(){return role}
+function loadProfile(){return Promise.resolve({actif:true,role})}
+function esc(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function normName(v){return String(v||'').toUpperCase().trim()}
+function rtClusterResolver(c){return v=>normName(v)}
+function head(t,s,a){return '<h1>'+t+'</h1>'+s+(a||'')}
+function skeletonPage(){return '<div>loading</div>'}
+function paint(h){output=h}
+function field(t,h){return '<label>'+t+'</label>'+h}
+function selOptions(rows,v){return rows.map(x=>'<option value="'+x[0]+'">'+x[1]+'</option>').join('')}
+function num(v){return String(v)}
+function kpis(r){return r.map(x=>'<b>'+x[0]+': '+x[1]+'</b>').join('')}
+function table(cols,rows){return '<table>'+cols.join('|')+rows.join('')+'</table>'}
+var document={getElementById:id=>({addEventListener:(name,fn)=>{handlers[id]=fn}})};
+var fixture=${JSON.stringify(fixture)};
+var sources={aflp_clusters:[{code:'BOTRO',label:'Botro',aliases:[],active:true},{code:'BROBO',label:'Brobo',aliases:[],active:true}],villages_light_v:fixture.villages,achats:fixture.purchases,sacherie_ct_rt_stock:fixture.bags,field_shipments:fixture.shipments.filter(x=>x.status!=='DRAFT'),field_lots:[{id:'l1',campaign_id:'camp-demo',status:'SEALED'},{id:'l2',campaign_id:'camp-demo',status:'SEALED'}],field_stock_balance_v:fixture.stock};
+var cl={from(name){reads++;return {select(){return this},eq(){return this},in(){return this},gte(){return this},lt(){return this},order(){return this},range(a,b){let data=sources[name];return Promise.resolve({data:data.slice(a,b+1),count:data.length,error:null})}}},rpc(name,args){capCalls++;return Promise.resolve({data:name==='aflp_rt_cash_capabilities'?{enabled:true,campaign_id:'camp-demo',scopes:fixture.scopes}:{accounts:name==='aflp_rt_cash_report'?fixture.accounts:fixture.capacity},error:null})}};
+function client(){return Promise.resolve(cl)}
+this.h={run:()=>renderDailyBuying(),get:()=>({capCalls,reads,output,handlers}),setRole:x=>role=x,setOnline:x=>isOnline=x};
+`;
+const rsbox={};
+vm.runInNewContext(dailySource+renderHarness,rsbox);
+await rsbox.h.run();
+let rs=rsbox.h.get();
+assert.ok(rs.output.includes('Demo A') && rs.output.includes('Demo B') && rs.output.includes('595 kg') && rs.output.includes('Disponible actuel') && rs.output.includes('BEV'));
+const rReads=rs.reads,rCalls=rs.capCalls;
+rs.handlers.dailyBuyingCluster.call({value:'BROBO'});
+rs=rsbox.h.get();
+assert.ok(!rs.output.includes('Demo A') && rs.output.includes('Demo B') && rs.reads===rReads && rs.capCalls===rCalls);
+rsbox.h.setRole('Unit Head');
+await rsbox.h.run();
+rs=rsbox.h.get();
+assert.ok(rs.output.includes('réservé au Branch Manager') && rs.reads===rReads && rs.capCalls===rCalls);
+rsbox.h.setRole('Branch Manager');
+rsbox.h.setOnline(false);
+await rsbox.h.run();
+rs=rsbox.h.get();
+assert.ok(rs.output.includes('Connexion et campagne active nécessaires') && rs.reads===rReads && rs.capCalls===rCalls);
+console.log('bilan quotidien: 4 scénarios de rendu fictif passés');
