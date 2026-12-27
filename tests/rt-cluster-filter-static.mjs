@@ -321,3 +321,28 @@ await rsbox.h.run();
 rs=rsbox.h.get();
 assert.ok(rs.output.includes('Connexion et campagne active nécessaires') && rs.reads===rReads && rs.capCalls===rCalls);
 console.log('bilan quotidien: 4 scénarios de rendu fictif passés');
+
+/* Deux jours, un seul BEV : le bilan courant n'est jamais une clôture historique. */
+const replay={scopes:[{rt_id:'R-demo',cluster_code:'BOTRO',rt_name:'RT fictif'}],
+ villages:[{id:'V-demo',village:'Village test',cluster:'BOTRO'}],
+ accounts:[{rt_id:'R-demo',funding:520000,payments:320000,unpaid:0,documented_balance:150000,unmatched_purchases:0,paper_missing:0}],
+ capacity:[{rt_id:'R-demo',available:150000}],bags:[{rt_id:'R-demo',cluster:'BOTRO',vides:113,pleins:10}],
+ stock:[{lot_id:'L-demo',location_type:'VILLAGE',location_label:'Village test',balance_kg:200,lot_status:'RECEIVED'}]};
+const dayA=model({...replay,purchases:[{id:'A-demo',rt_id:'R-demo',cluster:'BOTRO',sourcing_channel:'AFLP_DIRECT',poids_net:800,montant:320000,numero_recu:'R-demo',qualite_statut:'OK'}],
+ shipments:[{id:'S-demo',origin_type:'VILLAGE',origin_id:'V-demo',status:'RECEIVED',dispatched_qty_kg:600,document_ref:'BEV-demo'}]});
+const dayB=model({...replay,purchases:[],shipments:[]});
+assert.equal(dayA.rtRows[0].kg,800);
+assert.equal(dayB.rtRows[0].kg,0);
+assert.equal(dayA.clusterRows[0].dispatchKg,600);
+assert.equal(dayB.clusterRows[0].dispatchKg,0);
+assert.equal(dayA.rtRows[0].balance,150000);
+assert.equal(dayB.rtRows[0].balance,150000);
+assert.equal(dayA.rtRows[0].empty,113);
+assert.equal(dayB.rtRows[0].empty,113);
+assert.equal(dayA.clusterRows[0].villageStock,200);
+assert.equal(dayB.clusterRows[0].villageStock,200);
+assert.match(dailySource,/\.eq\('date',day\)/);
+assert.match(dailySource,/\.gte\('departed_at',day\+'T00:00:00Z'\)\.lt\('departed_at',next\.toISOString\(\)\)/);
+assert.match(dailySource,/Avances attestées actuelles/);
+assert.match(dailySource,/Stock théorique village actuel/);
+console.log('bilan quotidien: 14 contrôles sur les deux jours et le libellé courant');
