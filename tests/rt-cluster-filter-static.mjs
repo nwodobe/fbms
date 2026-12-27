@@ -43,5 +43,232 @@ assert.ok(!section.includes('cluster === rtFilter.cluster')); checked++;
 assert.equal((section.match(/return inCluster\(/g) || []).length, 6, 'All four tabs filter rows'); checked++;
 assert.match(section, /rtFilter.cluster = clusterOf\(this.value\)/); checked++;
 assert.match(source, /q\('aflp_clusters', 'code,label,zone_code,aliases,active'/); checked++;
-assert.match(html, /field-buying\.js\?v=20261227-filtre-cluster-1/); checked++;
+assert.match(html, /field-buying\.js\?v=20261227-bilan-quotidien-1/); checked++;
 console.log('rt-cluster-filter-static: ' + checked + ' assertions passed');
+
+/* Bilan quotidien : tests isolés et fictifs, aucune connexion ni écriture. */
+const dailySource = source.slice(source.indexOf('/* Bilan quotidien BM :'), source.indexOf('function renderPurchases(sub, farmerId)'));
+assert.ok(dailySource.includes('function renderDailyBuying()'));
+const ds={};
+vm.runInNewContext(dailySource+'\nthis.model=dailyModel; this.read=dailyRead; this.sum=dailySum;', ds);
+const cluster = v => ['BOTRO','BROBO'].includes(String(v||'').toUpperCase()) ? String(v).toUpperCase() : '';
+const normalize = v => String(v||'').toUpperCase().trim();
+const fixture = {
+  "scopes": [
+    {
+      "rt_id": "rt1",
+      "cluster_code": "BOTRO",
+      "rt_name": "Demo A"
+    },
+    {
+      "rt_id": "rt2",
+      "cluster_code": "BROBO",
+      "rt_name": "Demo B"
+    }
+  ],
+  "purchases": [
+    {
+      "id": "p1",
+      "rt_id": "rt1",
+      "cluster": "BOTRO",
+      "sourcing_channel": "AFLP_DIRECT",
+      "poids_net": "595",
+      "montant": "238000",
+      "rejet": false,
+      "numero_recu": "R1",
+      "qualite_statut": "OK"
+    },
+    {
+      "id": "p2",
+      "rt_id": "rt2",
+      "cluster": "BROBO",
+      "sourcing_channel": "AFLP_DIRECT",
+      "poids_net": "200",
+      "montant": "80000",
+      "rejet": false,
+      "numero_recu": "",
+      "qualite_statut": null,
+      "prix_hors_bareme": true
+    },
+    {
+      "id": "p3",
+      "rt_id": "rt1",
+      "cluster": "BROBO",
+      "sourcing_channel": "AFLP_DIRECT",
+      "poids_net": 600,
+      "montant": 240000
+    },
+    {
+      "id": "p4",
+      "rt_id": "rt1",
+      "cluster": "BOTRO",
+      "sourcing_channel": "COOPERATIVE",
+      "poids_net": 1000,
+      "montant": 400000
+    },
+    {
+      "id": "p5",
+      "rt_id": "rt1",
+      "cluster": "BOTRO",
+      "poids_net": 100,
+      "montant": 40000
+    },
+    {
+      "id": "p6",
+      "rt_id": "rt1",
+      "cluster": "BOTRO",
+      "sourcing_channel": "AFLP_DIRECT",
+      "rejet": true,
+      "poids_net": 100,
+      "montant": 40000
+    }
+  ],
+  "accounts": [
+    {
+      "rt_id": "rt1",
+      "funding": 300000,
+      "payments": 238000,
+      "unpaid": 0,
+      "documented_balance": 62000,
+      "unmatched_purchases": 0,
+      "paper_missing": 1
+    },
+    {
+      "rt_id": "rt2",
+      "funding": 100000,
+      "payments": 0,
+      "unpaid": 80000,
+      "documented_balance": 100000,
+      "unmatched_purchases": 0,
+      "paper_missing": 0
+    }
+  ],
+  "capacity": [
+    {
+      "rt_id": "rt1",
+      "available": 62000
+    },
+    {
+      "rt_id": "rt2",
+      "available": 20000
+    }
+  ],
+  "bags": [
+    {
+      "rt_id": "rt1",
+      "cluster": "BOTRO",
+      "vides": 20,
+      "pleins": 8
+    },
+    {
+      "rt_id": "rt2",
+      "cluster": "BROBO",
+      "vides": 0,
+      "pleins": 2
+    }
+  ],
+  "villages": [
+    {
+      "id": "v1",
+      "village": "Village A",
+      "cluster": "BOTRO"
+    },
+    {
+      "id": "v2",
+      "village": "Village B",
+      "cluster": "BROBO"
+    }
+  ],
+  "shipments": [
+    {
+      "id": "s1",
+      "origin_type": "VILLAGE",
+      "origin_id": "v1",
+      "status": "DISPATCHED",
+      "dispatched_qty_kg": 595,
+      "document_ref": "BEV-01"
+    },
+    {
+      "id": "s2",
+      "origin_type": "VILLAGE",
+      "origin_id": "v2",
+      "status": "RECEIVED",
+      "dispatched_qty_kg": 100,
+      "document_ref": ""
+    },
+    {
+      "id": "s3",
+      "origin_type": "VILLAGE",
+      "origin_id": "v2",
+      "status": "DRAFT",
+      "dispatched_qty_kg": 1000
+    }
+  ],
+  "stock": [
+    {
+      "lot_id": "l1",
+      "location_type": "VILLAGE",
+      "location_label": "Village A",
+      "balance_kg": 30,
+      "lot_status": "SEALED"
+    },
+    {
+      "lot_id": "l2",
+      "location_type": "VILLAGE",
+      "location_label": "Village B",
+      "balance_kg": 100,
+      "lot_status": "SEALED"
+    }
+  ]
+};
+const model = input => ds.model(input,cluster,normalize);
+const m=model(fixture);
+const row=id=>m.rtRows.find(r=>r.id===id);
+const cr=code=>m.clusterRows.find(r=>r.code===code);
+assert.equal(row('rt1').kg,595);
+assert.equal(row('rt1').amount,238000);
+assert.equal(row('rt1').count,1);
+assert.equal(row('rt2').count,1);
+assert.equal(m.unknown.purchase,1);
+assert.equal(m.unknown.coop,1);
+assert.equal(m.unknown.channel,1);
+assert.equal(row('rt2').paid,0);
+assert.equal(row('rt2').unpaid,80000);
+assert.equal(row('rt2').available,20000);
+assert.equal(row('rt1').available,62000);
+assert.equal(row('rt2').missingReceipt,1);
+assert.equal(row('rt2').quality,1);
+assert.equal(row('rt2').price,1);
+assert.equal(row('rt2').empty,0);
+assert.equal(cr('BOTRO').villageStock,30);
+assert.equal(cr('BROBO').villageStock,100);
+assert.equal(cr('BROBO').dispatchKg,100);
+assert.equal(cr('BROBO').shipments,1);
+assert.equal(cr('BROBO').missingBev,1);
+assert.ok(model({...fixture,capacity:[fixture.capacity[0]]}).rtRows.every(x=>x.available===null));
+assert.equal(model({...fixture,bags:[fixture.bags[0]]}).rtRows.find(x=>x.id==='rt2').empty,null);
+assert.ok(model({...fixture,purchases:null}).rtRows.every(x=>x.count===null&&x.amount===null));
+assert.ok(model({...fixture,purchases:[]}).rtRows.every(x=>x.count===0&&x.amount===0));
+assert.ok(model({...fixture,stock:[...fixture.stock,{lot_id:'l3',location_type:'VILLAGE',location_label:'unknown',balance_kg:5,lot_status:'SEALED'}]}).clusterRows.every(x=>x.villageStock===null));
+assert.ok(model({...fixture,stock:[...fixture.stock,{lot_id:'l3',location_type:'VILLAGE',location_label:'Village A',balance_kg:5,lot_status:'CANCELLED'}]}).clusterRows.every(x=>x.villageStock===null));
+assert.ok(model({...fixture,villages:[...fixture.villages,{id:'v3',village:'Village A',cluster:'BROBO'}]}).clusterRows.every(x=>x.villageStock===null));
+assert.equal(model({...fixture,shipments:[...fixture.shipments,{id:'s4',origin_type:'VILLAGE',origin_id:'unknown',status:'DISPATCHED',dispatched_qty_kg:5,document_ref:'BEV'}]}).unknown.shipment,1);
+assert.ok(!model({...fixture,purchases:[...fixture.purchases,fixture.purchases[0]]}).complete.purchases);
+assert.equal(ds.sum([{x:1},{x:null}],'x',false,true),null);
+assert.equal(ds.sum([{x:1},{x:true}],'x',false,true),null);
+const fake=(records,reportedCount=records.length,change=false)=>({from(){return {select(){return this},order(){return this},range(a,b){return Promise.resolve({data:records.slice(a,b+1),count:reportedCount+(change&&a>0?1:0),error:null})}}}});
+const pages=Array.from({length:1100},(_,i)=>({id:String(i)}));
+assert.equal((await ds.read(fake(pages),'x','id',null,['id'],5000)).length,1100);
+await assert.rejects(ds.read(fake(pages,1000),'x','id',null,['id'],500),/Lecture non exhaustive/);
+await assert.rejects(ds.read(fake(pages,1100,true),'x','id',null,['id'],5000),/Lecture non exhaustive/);
+assert.match(source,/if\(sub==='daily'\)return renderDailyBuying\(\)/);
+assert.match(dailySource,/p\.actif!==true\|\|p\.role!=='Branch Manager'/);
+assert.match(dailySource,/!cid\|\|!online\(\)/);
+assert.ok(!/\.(insert|update|delete|upsert)\(/.test(dailySource));
+assert.match(dailySource,/aflp_rt_cash_capabilities/);
+assert.match(dailySource,/aflp_rt_cash_report/);
+assert.match(dailySource,/aflp_rt_cash_available/);
+assert.match(dailySource,/field_stock_balance_v/);
+assert.match(dailySource,/field_shipments/);
+assert.match(dailySource,/actualis|Actualis/);
+console.log('bilan-quotidien-achats: 45 assertions synthétiques passées');
