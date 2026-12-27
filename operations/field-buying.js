@@ -3050,11 +3050,272 @@ function drawRecherche(body, c, clusterOf) {
 
 var buyFilter = { cluster: '', village: '', rt: '', statut: '', from: '', to: '' };
 
+/* Bilan quotidien BM : lecture seule, sans nouveau registre ni écriture.
+   Les achats/enlèvements sont datés UTC (Côte d'Ivoire), les soldes et stocks
+   sont les situations actuelles, jamais reconstitués à la date choisie. */
+var dailyBuyingFilter={day:'',cluster:''};
+function dailyBuyingAction(){
+  return currentRole()==='Branch Manager' ? '<a class="btn secondary" href="#purchases/daily">Bilan quotidien</a>' : '';
+}
+function dailyNumber(v, signed, integer){
+  if(v==null||typeof v==='boolean'||String(v).trim()==='')return null;
+  var x=Number(v);
+  return Number.isFinite(x)&&(signed||x>=0)&&(!integer||Number.isSafeInteger(x))?x:null;
+}
+function dailySum(rows,key,signed,integer){
+  if(!Array.isArray(rows))return null;
+  var total=0;
+  for(var i=0;i<rows.length;i++){
+    var x=dailyNumber(rows[i][key],signed,integer);
+    if(x===null)return null;
+    total+=x;
+    if(!Number.isFinite(total)||(integer&&!Number.isSafeInteger(total)))return null;
+  }
+  return total;
+}
+function dailyUnique(rows,key){
+  if(!Array.isArray(rows))return null;
+  var seen=new Map();
+  for(var i=0;i<rows.length;i++){
+    var row=rows[i],id=row&&row[key];
+    if(typeof id!=='string'||!id.trim()||seen.has(id))return null;
+    seen.set(id,row);
+  }
+  return seen;
+}
+function dailyModel(data,clusterOf,normalize){
+  var scopes=dailyUnique(data.scopes,'rt_id');
+  if(!scopes||!scopes.size)throw new Error('Périmètre RT indisponible ou ambigu.');
+  var clusters=new Map(),rts=new Map(),unknown={purchase:0,shipment:0,stock:0,stockNegative:0,stockCancelled:0,coop:0,channel:0};
+  data.scopes.forEach(function(s){
+    var code=clusterOf(s.cluster_code);
+    if(!code)throw new Error('Cluster RT non renseigné dans le périmètre autorisé.');
+    if(!clusters.has(code))clusters.set(code,{code:code,rts:[],buys:[],ships:[],stocks:[]});
+    var row={id:s.rt_id,name:s.rt_name||s.rt_id,code:code,buys:[],cash:null,capacity:null,bags:null};
+    clusters.get(code).rts.push(row);rts.set(row.id,row);
+  });
+  var purchases=dailyUnique(data.purchases,'id');
+  if(purchases)purchases.forEach(function(a){
+    if(a.rejet===true)return;
+    if(a.sourcing_channel==='COOPERATIVE'){unknown.coop++;return;}
+    if(a.sourcing_channel!=='AFLP_DIRECT'){unknown.channel++;return;}
+    var code=clusterOf(a.cluster),rt=rts.get(a.rt_id);
+    if(!rt||!code||code!==rt.code){unknown.purchase++;return;}
+    rt.buys.push(a);clusters.get(code).buys.push(a);
+  });
+  // Cash report and capacity are separate read-only RPCs. Never infer a zero
+  // or available amount from absent accounts/legacy declarations.
+  function fullAccountMap(input){
+    var m=dailyUnique(input,'rt_id');
+    if(!m||m.size!==scopes.size)return null;
+    for(var s of scopes.values()){
+      var a=m.get(s.rt_id);
+      if(!a||(a.cluster_code&&clusterOf(a.cluster_code)!==clusterOf(s.cluster_code)))return null;
+    }
+    return m;
+  }
+  var accounts=fullAccountMap(data.accounts),capacity=fullAccountMap(data.capacity);
+  // Some RT locations have not been created. Missing stock is not zero.
+  var bagMap=Array.isArray(data.bags)?new Map():null;
+  if(bagMap)data.bags.forEach(function(b){
+    if(!b||!b.rt_id||!rts.has(b.rt_id))return;
+    if(bagMap.has(b.rt_id)){bagMap.set(b.rt_id,null);return;}
+    if(clusterOf(b.cluster)!==rts.get(b.rt_id).code){bagMap.set(b.rt_id,null);return;}
+    bagMap.set(b.rt_id,b);
+  });
+  rts.forEach(function(rt){
+    rt.cash=accounts&&accounts.get(rt.id);rt.capacity=capacity&&capacity.get(rt.id);
+    rt.bags=bagMap&&bagMap.get(rt.id)||null;
+  });
+  // Village ID is the authoritative dispatch link. A free-text label alone
+  // is never sufficient to classify a dispatch or to allocate it to a RT.
+  var villages=dailyUnique(data.villages,'id'),villageByLabel=new Map();
+  if(villages)villages.forEach(function(v){
+    if(v.deleted===true)return;
+    var k=normalize(v.village),code=clusterOf(v.cluster_code||v.cluster);
+    if(!k||!clusters.has(code))return;
+    if(villageByLabel.has(k)){villageByLabel.set(k,null);return;}
+    villageByLabel.set(k,code);
+  });
+  var shipments=dailyUnique(data.shipments,'id');
+  if(shipments&&villages)shipments.forEach(function(s){
+    if(s.origin_type!=='VILLAGE'||['DISPATCHED','RECEIVED','CLOSED'].indexOf(s.status)<0)return;
+    var v=villages.get(s.origin_id),code=v&&v.deleted!==true&&clusterOf(v.cluster_code||v.cluster);
+    if(!code||!clusters.has(code)){unknown.shipment++;return;}
+    clusters.get(code).ships.push(s);
+  });
+  // field_stock_balance_v is a theoretical current ledger by lot/location,
+  // not a physical count. A lot can have pooled RT contributions. Only a
+  // uniquely mapped village position is attributed, never split by RT.
+  var stockOk=Array.isArray(data.stock)&&!!villages;
+  var stockKeys=new Set();
+  if(stockOk)for(var b of data.stock){
+    var k=b.lot_id+'|'+b.location_type+'|'+b.location_label;
+    if(stockKeys.has(k)){stockOk=false;break;} stockKeys.add(k);
+  }
+  if(stockOk)data.stock.forEach(function(b){
+    if(b.location_type!=='VILLAGE')return;
+    if(b.lot_status==='CANCELLED'){unknown.stockCancelled++;return;}
+    var code=villageByLabel.get(normalize(b.location_label));
+    if(!code){unknown.stock++;return;}
+    clusters.get(code).stocks.push(b);
+    if(dailyNumber(b.balance_kg,true,false)<0)unknown.stockNegative++;
+  });
+  function buyMetrics(rows){
+    if(!purchases)return {count:null,kg:null,amount:null,receipt:null,quality:null,price:null};
+    return {count:rows.length,kg:dailySum(rows,'poids_net',false,false),amount:dailySum(rows,'montant',false,true),
+      receipt:rows.filter(function(a){return !String(a.numero_recu||'').trim();}).length,
+      quality:rows.filter(function(a){return !a.qualite_statut||a.qualite_statut!=='OK';}).length,
+      price:rows.filter(function(a){return a.statut_validation==='Validation BM requise'||a.prix_hors_bareme===true;}).length};
+  }
+  function strictRows(rows,key,prop,signed,integer){
+    if(!rows.length||rows.some(function(r){return !r[prop];}))return null;
+    return dailySum(rows.map(function(r){return r[prop];}),key,signed,integer);
+  }
+  function statusOf(r){
+    var m=buyMetrics(r.buys);
+    return {id:r.id,name:r.name,code:r.code,count:m.count,kg:m.kg,amount:m.amount,missingReceipt:m.receipt,
+      quality:m.quality,price:m.price,
+      funded:r.cash?dailyNumber(r.cash.funding,false,true):null,
+      paid:r.cash?dailyNumber(r.cash.payments,false,true):null,
+      unpaid:r.cash?dailyNumber(r.cash.unpaid,false,true):null,
+      balance:r.cash?dailyNumber(r.cash.documented_balance,true,true):null,
+      available:r.capacity?dailyNumber(r.capacity.available,false,true):null,
+      pendingProof:r.cash?dailySum([r.cash],'unmatched_purchases',false,true):null,
+      paper:r.cash?dailyNumber(r.cash.paper_missing,false,true):null,
+      empty:r.bags?dailyNumber(r.bags.vides,false,true):null,
+      full:r.bags?dailyNumber(r.bags.pleins,false,true):null};
+  }
+  var rtRows=Array.from(rts.values()).map(statusOf).sort(function(a,b){return a.code.localeCompare(b.code)||a.name.localeCompare(b.name,'fr');});
+  var clusterRows=Array.from(clusters.values()).map(function(c){
+    var m=buyMetrics(c.buys),shOk=!!shipments&&!!villages;
+    return {code:c.code,rtCount:c.rts.length,count:m.count,kg:m.kg,amount:m.amount,
+     missingReceipt:m.receipt,quality:m.quality,price:m.price,
+     funded:strictRows(c.rts,'funding','cash',false,true),
+     balance:strictRows(c.rts,'documented_balance','cash',true,true),
+     available:strictRows(c.rts,'available','capacity',false,true),
+     empty:strictRows(c.rts,'vides','bags',false,true),
+     full:strictRows(c.rts,'pleins','bags',false,true),
+     shipments:shOk?c.ships.length:null,dispatchKg:shOk?dailySum(c.ships,'dispatched_qty_kg',false,false):null,
+     missingBev:shOk?c.ships.filter(function(s){return !String(s.document_ref||'').trim();}).length:null,
+     villageStock:stockOk&&unknown.stock===0&&unknown.stockCancelled===0?dailySum(c.stocks,'balance_kg',true,false):null,
+     negativeStock:stockOk?c.stocks.filter(function(s){return dailyNumber(s.balance_kg,true,false)<0;}).length:null};
+  }).sort(function(a,b){return a.code.localeCompare(b.code);});
+  return {rtRows:rtRows,clusterRows:clusterRows,unknown:unknown,complete:{purchases:!!purchases,accounts:!!accounts,capacity:!!capacity,bags:!!bagMap,shipments:!!shipments&&!!villages,stock:stockOk}};
+}
+/* Explicit full reads use exact count, stable ordering and bounded pagination.
+   Partial results or source errors return null, not an empty collection. */
+function dailyRead(cl,name,cols,modify,keys,max){
+  var out=[],total=null,pageSize=1000;
+  function page(from){
+    var req=cl.from(name).select(cols,{count:'exact'});
+    if(modify)req=modify(req);
+    keys.forEach(function(k){req=req.order(k,{ascending:true});});
+    return req.range(from,from+pageSize-1).then(function(r){
+      if(r.error||!Array.isArray(r.data)||!Number.isSafeInteger(r.count)||r.count<0||r.count>max||(total!=null&&r.count!==total))throw new Error('Lecture non exhaustive de '+name);
+      total=r.count;out=out.concat(r.data);
+      if(out.length===total)return out;
+      if(out.length>total||r.data.length!==pageSize)throw new Error('Pagination incomplète de '+name);
+      return page(from+pageSize);
+    });
+  }
+  return page(0);
+}
+function dailySafe(p){return Promise.resolve(p).catch(function(){return null;});}
+function renderDailyBuying(){
+  var cid=campId(),token=renderToken,day=dailyBuyingFilter.day||new Date().toISOString().slice(0,10);
+  dailyBuyingFilter.day=day;
+  var title=function(){return head('Bilan quotidien des achats AFLP','Lecture seule · campagne '+(campCode()||'—')+' · préparation et contrôle de fin de journée.','<a class="btn secondary" href="#purchases">Retour aux achats</a>');};
+  function live(){return token===renderToken&&routeParts()[0]==='purchases'&&routeParts()[1]==='daily'&&campId()===cid;}
+  function online(){return !(global.ANAGROCI_OFFLINE&&!global.ANAGROCI_OFFLINE.isOnline());}
+  function refused(message){if(live())paint(title()+'<div class="notice warn">'+esc(message)+'</div>');}
+  paint(title()+skeletonPage(4));
+  if(!cid||!online()){refused('Connexion et campagne active nécessaires : aucun bilan financier ne sera déduit du cache hors ligne.');return Promise.resolve();}
+  return loadProfile().then(function(p){
+    if(!p||p.actif!==true||p.role!=='Branch Manager'||currentRole()!=='Branch Manager'){refused('Ce bilan de supervision est réservé au Branch Manager actif. Les écrans habituels restent accessibles selon vos droits.');return;}
+    return client().then(function(cl){
+      if(!cl)throw new Error('Client de lecture indisponible.');
+      return cl.rpc('aflp_rt_cash_capabilities',{p_campaign:cid}).then(function(capResult){
+        var cap=capResult.data;
+        if(capResult.error||!cap||cap.campaign_id!==cid||cap.enabled!==true||!Array.isArray(cap.scopes)||!cap.scopes.length){refused('Les comptes RT autorisés ne sont pas vérifiables. Aucun total financier ne peut être présenté.');return;}
+        function rpc(n){return cl.rpc(n,{p_campaign:cid,p_rt:null}).then(function(r){if(r.error)throw new Error('Caisse non disponible');return r.data&&r.data.accounts;});}
+        var next=new Date(day+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||isNaN(next.getTime())){refused('Date non valide.');return;}
+        var lots=dailySafe(dailyRead(cl,'field_lots','id,campaign_id,status',function(r){return r.eq('campaign_id',cid);},['id'],20000));
+        var stock=lots.then(async function(ls){
+          if(!ls||!dailyUnique(ls,'id'))return null;
+          var out=[],lotMap=dailyUnique(ls,'id');
+          for(var i=0;i<ls.length;i+=80){
+            var ids=ls.slice(i,i+80).map(function(l){return l.id;});
+            var part=await dailyRead(cl,'field_stock_balance_v','lot_id,location_type,location_label,balance_kg',function(r){return r.in('lot_id',ids).eq('location_type','VILLAGE');},['lot_id','location_type','location_label'],10000);
+            if(out.length+part.length>50000)return null;
+            out=out.concat(part.map(function(b){return Object.assign({},b,{lot_status:lotMap.get(b.lot_id).status});}));
+          }
+          return out;
+        });
+        return Promise.all([
+          dailyRead(cl,'aflp_clusters','code,label,aliases,active',function(r){return r.eq('active',true);},['code'],100),
+          dailySafe(dailyRead(cl,'villages_light_v','id,village,cluster,cluster_code,deleted',null,['id'],1000)),
+          dailySafe(dailyRead(cl,'achats','id,date,cluster,rt_id,sourcing_channel,rejet,poids_net,montant,numero_recu,qualite_statut,statut_validation,prix_hors_bareme',function(r){return r.eq('campaign_id',cid).eq('date',day);},['id'],50000)),
+          dailySafe(rpc('aflp_rt_cash_report')),
+          dailySafe(rpc('aflp_rt_cash_available')),
+          dailySafe(dailyRead(cl,'sacherie_ct_rt_stock','cluster,rt_id,vides,pleins',null,['cluster','rt_id'],2000)),
+          dailySafe(dailyRead(cl,'field_shipments','id,origin_type,origin_id,status,departed_at,dispatched_qty_kg,document_ref',function(r){return r.eq('campaign_id',cid).eq('origin_type','VILLAGE').in('status',['DISPATCHED','RECEIVED','CLOSED']).gte('departed_at',day+'T00:00:00Z').lt('departed_at',next.toISOString());},['id'],20000)),
+          dailySafe(stock)
+        ]).then(function(rs){
+          if(!live()||!online()||currentRole()!=='Branch Manager')return;
+          var reference={clusters:rs[0]},clusterOf=rtClusterResolver(reference);
+          // Unknown cluster codes are not silently attached to the nearest label.
+          var validCodes=new Set(rs[0].map(function(x){return clusterOf(x.code);}));
+          var canonical=function(v){var code=clusterOf(v);return validCodes.has(code)?code:'';};
+          var model=dailyModel({scopes:cap.scopes,villages:rs[1],purchases:rs[2],accounts:rs[3],capacity:rs[4],bags:rs[5],shipments:rs[6],stock:rs[7]},canonical,normName);
+          var labels=new Map(rs[0].map(function(x){return [canonical(x.code),x.label||x.code];}));
+          function draw(){
+          var selected=dailyBuyingFilter.cluster;
+          if(!model.clusterRows.some(function(x){return x.code===selected;}))selected='';
+          dailyBuyingFilter.cluster=selected;
+          var label=function(code){return labels.get(code)||code;};
+          var visibleClusters=model.clusterRows.filter(function(x){return !selected||x.code===selected;});
+          var visibleRT=model.rtRows.filter(function(x){return !selected||x.code===selected;});
+          var fmt=function(v,suffix){return v==null?'Non renseigné':num(v,2)+(suffix||'');};
+          var td=function(v){return '<td>'+esc(v)+'</td>';};
+          var linesTd=function(values){return '<td>'+values.map(function(v){return esc(v);}).join('<br>')+'</td>';};
+          var exp=function(v){return fmt(v,' FCFA');};
+          var qty=function(v){return fmt(v,' kg');};
+          var integer=function(v){return fmt(v,'');};
+          var totals=function(key,signed,integer){return dailySum(visibleClusters,key,signed,integer);};
+          var notices=['purchases','accounts','capacity','bags','shipments','stock'].filter(function(k){return !model.complete[k];}).map(function(k){return ({purchases:'achats du jour',accounts:'preuves de caisse',capacity:'disponible financier',bags:'stock sacherie',shipments:'enlèvements',stock:'stock théorique RCN'})[k];});
+          var u=model.unknown,anyUnknown=u.purchase+u.channel+u.shipment+u.stock+u.stockNegative+u.stockCancelled;
+          var html=title()+'<div class="notice info">Les achats et les départs sont ceux du jour choisi (heure Côte d’Ivoire). Les soldes financiers et les stocks correspondent à la lecture actuelle, pas à un solde historique. Le stock théorique ne couvre que les lots et mouvements enregistrés, pas les achats non alloués à un lot. Aucun paiement, contrôle physique ni clôture n’est attesté ici.</div>'+
+            '<section class="card"><div class="ops-form-grid">'+field('Date des achats / départs','<input id="dailyBuyingDay" type="date" max="'+new Date().toISOString().slice(0,10)+'" value="'+esc(day)+'">')+
+            field('Cluster','<select id="dailyBuyingCluster"><option value="">Tous les clusters autorisés</option>'+selOptions(model.clusterRows.map(function(x){return [x.code,label(x.code)];}),selected)+'</select>')+
+            '</div><div class="ops-actions"><button class="btn secondary" id="dailyBuyingRefresh" type="button">Actualiser</button><span class="muted">Lecture : '+esc(new Date().toISOString().replace('T',' ').slice(0,19))+' UTC</span></div></section>'+
+            (notices.length?'<div class="notice warn">Sources indisponibles ou incomplètes : '+esc(notices.join(', '))+'. Les valeurs manquantes ne valent pas zéro.</div>':'')+
+            (anyUnknown||u.coop?'<div class="notice '+(anyUnknown?'warn':'info')+'">Contrôle tous clusters (jour choisi et positions actuelles) : '+esc(u.purchase+' achat(s) direct(s) sans rattachement RT/cluster concordant ; '+u.channel+' achat(s) sans canal établi ; '+u.coop+' achat(s) coopérative, séparés des RT ; '+u.shipment+' départ(s) village non attribués ; '+u.stock+' position(s) village non attribuées ; '+u.stockNegative+' position(s) négatives ; '+u.stockCancelled+' position(s) de lots annulés à vérifier.')+'</div>':'')+
+            kpis([['Achats directs RT saisis (jour)',qty(totals('kg',false,false)),'rattachés au périmètre des RT'],['Montant saisi (jour)',exp(totals('amount',false,true)),'non rejeté, pas une preuve de paiement'],['Disponible actuel',exp(totals('available',false,true)),'calcul serveur après engagements'],['Enlevé des villages (jour)',qty(totals('dispatchKg',false,false)),'départs enregistrés, pas réception'],['Stock théorique actuel au village',qty(totals('villageStock',true,false)),'mouvements sur lots, pas inventaire'],['Sacs vides actuels chez RT',integer(totals('empty',false,true)),'positions enregistrées, pas comptage physique']])+
+            '<section class="card"><div class="card-head"><div><h2>Situation par cluster</h2><p>Achats directs du jour, départs village, stocks et caisse actuels. Le départ est distinct de la réception.</p></div></div>'+
+            table(['Cluster','RT','Achats (kg)','Montant saisi','Avances attestées actuelles','Disponible actuel','Sacherie actuelle','Enlèvements du jour','Stock théorique village actuel'],visibleClusters.map(function(x){return '<tr>'+td(label(x.code))+td(x.rtCount)+td(qty(x.kg))+td(exp(x.amount))+td(exp(x.funded))+td(exp(x.available))+linesTd(['Vides : '+integer(x.empty),'Pleins : '+integer(x.full)])+linesTd([integer(x.shipments)+' départ(s)',qty(x.dispatchKg),'Sans réf. BEV : '+integer(x.missingBev)])+td(qty(x.villageStock))+'</tr>';}))+'</section>'+
+            '<section class="card"><div class="card-head"><div><h2>Bilan par RT</h2><p>Achats du jour et rapprochement avec la carte financière et la carte de sacherie. Le stock RCN et les enlèvements ne sont pas répartis entre RT sans preuve de leur attribution.</p></div></div>'+
+            table(['Cluster','RT','Achats du jour','Kg net','Montant saisi','Caisse actuelle','Disponible','Sacherie actuelle','À contrôler'],visibleRT.map(function(r){return '<tr>'+td(label(r.code))+td(r.name)+td(integer(r.count))+td(qty(r.kg))+td(exp(r.amount))+linesTd(['Avances : '+exp(r.funded),'Payé : '+exp(r.paid),'Engagé impayé : '+exp(r.unpaid),'Solde doc. : '+exp(r.balance)])+td(exp(r.available))+linesTd(['Vides : '+integer(r.empty),'Pleins : '+integer(r.full)])+linesTd(['Reçus absents : '+integer(r.missingReceipt),'Qualité : '+integer(r.quality),'Prix : '+integer(r.price),'Preuves à rapprocher : '+integer(r.pendingProof),'Signature papier : '+integer(r.paper)])+'</tr>';}))+'</section>'+
+            '<section class="card"><h2>À rapprocher avec les documents papier</h2><p>Reçu d’achat et cahier de vente : poids et montant saisi. Carte financière RT : preuves d’avance, paiement et solde documenté. Carte sacherie : sacs physiques. BEV : départ village, référence et poids. En cas d’écart, contrôler les pièces dans les écrans concernés ; ne pas valider sur la base de ce bilan seul.</p><div class="ops-actions"><a class="btn secondary" href="#purchases">Achats</a><a class="btn secondary" href="#cash">Caisse & Avances</a><a class="btn secondary" href="#bags">Sacherie</a><a class="btn secondary" href="#traceability">Traçabilité</a><a class="btn secondary" href="#command">Anomalies</a></div></section>';
+          paint(html);
+          document.getElementById('dailyBuyingDay').addEventListener('change',function(){if(this.value){dailyBuyingFilter.day=this.value;render();}});
+          document.getElementById('dailyBuyingCluster').addEventListener('change',function(){dailyBuyingFilter.cluster=this.value;draw();});
+          document.getElementById('dailyBuyingRefresh').addEventListener('click',function(){render();});
+          }
+          draw();
+        });
+      });
+    });
+  }).catch(function(){refused('Bilan non disponible. Actualisez après vérification de la connexion et des droits. Aucune valeur n’est estimée.');});
+}
+
 function renderPurchases(sub, farmerId) {
+  if(sub==='daily')return renderDailyBuying();
   var openForm = sub === 'new';
   paint(head('Achat Bord Champ',
     'Producteur → Achat → Sacs → Poids → Prix → Paiement → Lot → Stock → Traceability.',
-    '<button class="btn primary ops-cta-create" id="newBuyBtn" type="button" onclick="ANAGROCI_FB.openBuyForm()">+ Nouvel achat</button>') +
+    '<button class="btn primary ops-cta-create" id="newBuyBtn" type="button" onclick="ANAGROCI_FB.openBuyForm()">+ Nouvel achat</button>' + dailyBuyingAction()) +
     createHost() + skeletonPage(6));
 
   return base().then(function (c) {
@@ -3096,7 +3357,7 @@ function renderPurchases(sub, farmerId) {
 
     paint(head('Achat Bord Champ',
       'Producteur → Achat → Sacs → Poids → Prix → Paiement → Lot → Stock → Traceability.',
-      '<button class="btn primary ops-cta-create" id="newBuyBtn" type="button" onclick="ANAGROCI_FB.openBuyForm()">+ Nouvel achat</button>') +
+      '<button class="btn primary ops-cta-create" id="newBuyBtn" type="button" onclick="ANAGROCI_FB.openBuyForm()">+ Nouvel achat</button>' + dailyBuyingAction()) +
       createHost() +
       '<div id="bfKpis">'+purchaseKpis()+'</div>'+
       '<section class="card"><div class="card-head"><div><h2>Filtres</h2></div></div><div class="ops-form-grid">' +
