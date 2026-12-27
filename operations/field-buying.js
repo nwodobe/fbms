@@ -3048,7 +3048,7 @@ function drawRecherche(body, c, clusterOf) {
 
 /* --------------------------------------------------------------- Achat Bord Champ */
 
-var buyFilter = { village: '', rt: '', statut: '', from: '', to: '' };
+var buyFilter = { cluster: '', village: '', rt: '', statut: '', from: '', to: '' };
 
 function renderPurchases(sub, farmerId) {
   var openForm = sub === 'new';
@@ -3058,8 +3058,39 @@ function renderPurchases(sub, farmerId) {
     createHost() + skeletonPage(6));
 
   return base().then(function (c) {
-    var d = derive(c);
-    var villages = selOptions(c.villages.map(function (v) { return [v.id, v.village]; }), buyFilter.village);
+
+    // Consultation uniquement : même référentiel de codes/alias que RT & Villages.
+    var clusterOf = rtClusterResolver(c);
+    var accessible = (c.clusters || []).filter(function (x) {
+      if (isClusterScoped()) return clusterOf(x.code) === clusterOf(myTerrainCluster());
+      if (fieldGlobalScope()) return true;
+      return c.villages.some(function(v){return clusterOf(v)===clusterOf(x.code);}) ||
+             c.achats.some(function(a){return clusterOf(a)===clusterOf(x.code);});
+    });
+    buyFilter.cluster = clusterOf(buyFilter.cluster);
+    if (buyFilter.cluster && !accessible.some(function(x){return clusterOf(x.code)===buyFilter.cluster;})) buyFilter.cluster='';
+    function inCluster(row) {return !buyFilter.cluster || clusterOf(row)===buyFilter.cluster;}
+    function villageOptions(){
+      var choices=c.villages.filter(inCluster);
+      if(buyFilter.village&&!choices.some(function(v){return v.id===buyFilter.village;}))buyFilter.village='';
+      return '<option value="">Tous</option>'+selOptions(choices.map(function(v){return [v.id,v.village];}),buyFilter.village);
+    }
+    function purchaseKpis(){
+      // Les filtres village/statut/date restent ceux du tableau. Le cluster
+      // recalcule les indicateurs et exclut toute comparaison au seul objectif global.
+      var scoped=Object.assign({},c,{achats:c.achats.filter(inCluster)}),d=derive(scoped);
+      var cluster=accessible.filter(function(x){return clusterOf(x.code)===buyFilter.cluster;})[0];
+      return '<p class="muted">Indicateurs : '+esc(cluster?(cluster.label||cluster.code):'tous les clusters autorisés')+'</p>'+
+      kpis([
+        ['Volume jour', mt(d.dayKg), 'dernières 24 h'],
+        ['Volume semaine', mt(d.weekKg), '7 derniers jours'],
+        ['Achats terrain saisis ' + campCode(), mt(d.buyKg), 'hors achats rejetés'],
+        ['Valeur', money(d.buyVal), scoped.achats.length + ' achat(s)'],
+        ['Producteurs vendeurs', String(Object.keys(scoped.achats.reduce(function (m, a) { if (a.producteur_id) m[a.producteur_id] = 1; return m; }, {})).length), 'campagne'],
+        ['RT actifs', String(Object.keys(d.byRtBuy).length), 'avec au moins un achat']
+      ])+kpis(fieldProgress(scoped,fieldGlobalScope()&&!buyFilter.cluster));
+    }
+    var villages = villageOptions();
     var statuts = {};
     c.achats.forEach(function (a) { if (a.statut_validation) statuts[a.statut_validation] = 1; });
 
@@ -3067,17 +3098,11 @@ function renderPurchases(sub, farmerId) {
       'Producteur → Achat → Sacs → Poids → Prix → Paiement → Lot → Stock → Traceability.',
       '<button class="btn primary ops-cta-create" id="newBuyBtn" type="button" onclick="ANAGROCI_FB.openBuyForm()">+ Nouvel achat</button>') +
       createHost() +
-      kpis([
-        ['Volume jour', mt(d.dayKg), 'dernières 24 h'],
-        ['Volume semaine', mt(d.weekKg), '7 derniers jours'],
-        ['Achats terrain saisis ' + campCode(), mt(d.buyKg), 'hors achats rejetés'],
-        ['Valeur', money(d.buyVal), c.achats.length + ' achat(s)'],
-        ['Producteurs vendeurs', String(Object.keys(c.achats.reduce(function (m, a) { if (a.producteur_id) m[a.producteur_id] = 1; return m; }, {})).length), 'campagne'],
-        ['RT actifs', String(Object.keys(d.byRtBuy).length), 'avec au moins un achat']
-      ]) +
-      kpis(fieldProgress(c, fieldGlobalScope())) +
+      '<div id="bfKpis">'+purchaseKpis()+'</div>'+
       '<section class="card"><div class="card-head"><div><h2>Filtres</h2></div></div><div class="ops-form-grid">' +
-      field('Village', '<select id="bfVillage"><option value="">Tous</option>' + villages + '</select>') +
+      field('Cluster', '<select id="bfCluster"><option value="">Tous les clusters autorisés</option>' +
+        selOptions(accessible.map(function (x) { return [clusterOf(x.code), x.label||x.code]; }), buyFilter.cluster) + '</select>') +
+      field('Village', '<select id="bfVillage">' + villages + '</select>') +
       field('Statut', '<select id="bfStatut"><option value="">Tous</option>' +
         selOptions(Object.keys(statuts).sort().map(function (s) { return [s, s]; }), buyFilter.statut) + '</select>') +
       field('Du', '<input id="bfFrom" type="date" value="' + esc(buyFilter.from) + '">') +
@@ -3089,6 +3114,7 @@ function renderPurchases(sub, farmerId) {
 
     function apply() {
       var list = c.achats.filter(function (a) {
+        if (!inCluster(a)) return false;
         if (buyFilter.village && a.village_id !== buyFilter.village) return false;
         if (buyFilter.statut && a.statut_validation !== buyFilter.statut) return false;
         var dt = a.date || a.created_at;
@@ -3112,6 +3138,14 @@ function renderPurchases(sub, farmerId) {
             '<td>' + badge(a.stock_statut) + '</td></tr>';
         }));
     }
+    var clusterSelect = document.getElementById('bfCluster');
+    if(clusterSelect) clusterSelect.addEventListener('change',function(){
+      buyFilter.cluster=this.value;
+      var villageSelect=document.getElementById('bfVillage'),kpiHost=document.getElementById('bfKpis');
+      if(villageSelect)villageSelect.innerHTML=villageOptions();
+      if(kpiHost)kpiHost.innerHTML=purchaseKpis();
+      apply();
+    });
     ['bfVillage', 'bfStatut', 'bfFrom', 'bfTo'].forEach(function (id, i) {
       var key = ['village', 'statut', 'from', 'to'][i];
       var el = document.getElementById(id);
