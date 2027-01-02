@@ -334,6 +334,23 @@ act("S24f", "24", "bm", "Exception BM : facture hors autorisation signalée", f"
 act("S14g", "14", "fin", "Rejet motivé de la facture", f"select public.moto_facture_verifier('{f8}', 'REJETEE', 'Aucune autorisation BM préalable')", True, "REJETEE")
 
 # ---------------------------------------------------------------------------
+# Régression : intervention réellement sans frais, sans devis ni garage fictif.
+mt_sf = act("SF01", "8", "lc", "Dossier sans frais sans opération initiale", "select public.moto_maintenance_demander(" + lit({"moto_id": A1, "type_maintenance": "REPARATION", "description": "Remplacement du câble de batterie fictif"}) + ")", True, "DEMANDEE")["id"]
+sf = {"maintenance_id": mt_sf, "sans_frais": True, "sans_frais_motif": "Intervention interne réalisée sans facturation", "date_prevue": d(0)}
+op_sf = {"operation_code": "REPARATION", "libelle": "Remplacement du câble de batterie fictif"}
+def sf_rpc(payload):
+    return "select public.moto_maintenance_programmer(" + lit(payload) + ")"
+act("SF02", "8", "bm", "Sans opération : refus", sf_rpc(sf), False, "Nature des travaux")
+act("SF03", "8", "lc", "Le coordinateur ne peut qualifier sans frais", sf_rpc({**sf, "travaux": [op_sf]}), False, "Branch Manager")
+act("SF04", "8", "bm", "Montant positif interdit", sf_rpc({**sf, "montant_engage": 500, "travaux": [op_sf]}), False, "aucun montant")
+act("SF05", "8", "bm", "Détail vide interdit", sf_rpc({**sf, "travaux": [{"operation_code":"REPARATION", "libelle": " "}]}), False, "détail")
+check("SF06", "8", "Refus sans insertion", f"select count(*) from public.moto_maintenance_travaux where maintenance_id='{mt_sf}'", "0")
+act("SF07", "8", "bm", "Saisie atomique sans devis ni frais", sf_rpc({**sf, "travaux": [op_sf]}), True, "PROGRAMMEE")
+check("SF08", "8", "Travaux seulement prévus, aucun engagement", f"select (mt.statut='PROGRAMMEE' and mt.montant_engage=0 and t.statut='PREVU')::text from public.moto_maintenances mt join public.moto_maintenance_travaux t on t.maintenance_id=mt.id where mt.id='{mt_sf}'", "true")
+act("SF09", "8", "bm", "Double soumission refusée", sf_rpc({**sf, "travaux": [op_sf]}), False, "avant toute autorisation")
+check("SF10", "8", "Aucun doublon", f"select count(*) from public.moto_maintenance_travaux where maintenance_id='{mt_sf}'", "1")
+
+# ---------------------------------------------------------------------------
 # 19, 20. Défaut critique : facture payée ≠ moto apte
 # ---------------------------------------------------------------------------
 act("S19a", "19", "uh_c", "Freins avant KO au départ sur A3", "select public.moto_controle_depart(" + lit({"moto_id": A3, "items": items("AVANT_DEPART", ko=("FREIN_AVANT",)), "compteur_km": 4210, "client_op_id": str(uuid.uuid4())}) + ")", True, "INAPTE")
