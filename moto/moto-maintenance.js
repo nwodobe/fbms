@@ -356,10 +356,30 @@
               .then(function () { return terminerOk(null, v.decision === 'AUTORISEE' ? 'Autorisation enregistrée et horodatée.' : 'Refus enregistré.'); }); }, 'Enregistrer la décision');
         });
       },
-      mnt_sans_frais: function (d) {
-        modale('Intervention sans frais', champ({ n: 'sans_frais_motif', l: 'Motif (garantie, intervention interne…)', t: 'textarea', req: true, min: 10 }) + champ({ n: 'date_prevue', l: 'Date prévue', t: 'date', req: true, v: I.aujourdhui() }) +
-          '<p class="mm-note">Décision du Branch Manager. Aucun montant ne pourra être engagé ni justifié sur ce dossier. Toute facture reçue devra faire l\'objet d\'une autorisation BM.</p>',
-          function (v) { return rpc('moto_maintenance_programmer', { p: { maintenance_id: d.id, sans_frais: true, sans_frais_motif: v.sans_frais_motif, date_prevue: v.date_prevue } }).then(function () { return terminerOk(d.id); }); });
+      mnt_sans_frais: function (d, x, tr) {
+        var saisir = !tr || !tr.length;
+        modale('Intervention sans frais', champ({ n: 'sans_frais_motif', l: 'Motif (garantie, intervention interne…)', t: 'textarea', req: true, min: 10 }) +
+          (saisir ? '<div class="mm-grille-form">' +
+            champ({ n: 'op1', l: 'Type de travaux', t: 'select', req: true, o: ops() }) + champ({ n: 'lib1', l: 'Détail des travaux', req: true, min: 3, max: 500 }) +
+            champ({ n: 'op2', l: 'Opération 2 (facultatif)', t: 'select', o: ops() }) + champ({ n: 'lib2', l: 'Détail opération 2', min: 3, max: 500 }) +
+            champ({ n: 'op3', l: 'Opération 3 (facultatif)', t: 'select', o: ops() }) + champ({ n: 'lib3', l: 'Détail opération 3', min: 3, max: 500 }) + '</div>' :
+            '<p class="mm-note">Les opérations déjà enregistrées seront reprises sans doublon.</p>') +
+          champ({ n: 'date_prevue', l: 'Date prévue', t: 'date', req: true, v: I.aujourdhui() }) +
+          '<p class="mm-note">Décision du Branch Manager. Aucun montant ne pourra être engagé ni justifié sur ce dossier. Toute facture reçue devra faire l’objet d’une autorisation BM. La saisie des opérations ne vaut ni contrôle technique ni remise en circulation.</p>',
+          function (v) {
+            var p = { maintenance_id: d.id, sans_frais: true, sans_frais_motif: v.sans_frais_motif, date_prevue: v.date_prevue };
+            if (saisir) {
+              p.travaux = [];
+              for (var i = 1; i <= 3; i++) {
+                var op = v['op' + i], detail = String(v['lib' + i] || '').trim();
+                if (!op && !detail && i > 1) continue;
+                if (!op || detail.length < 3 || detail.length > 500) throw new Error('Précisez le type et le détail (3 à 500 caractères) de chaque opération.');
+                p.travaux.push({ operation_code: op, libelle: detail });
+              }
+              if (!p.travaux.length) throw new Error('Renseignez au moins une opération.');
+            }
+            return rpc('moto_maintenance_programmer', { p: p }).then(function () { return terminerOk(d.id); });
+          });
       },
       mnt_programmer: function (d, x) {
         modale('Programmation · ' + x.moto_code, '<p>Plafond autorisé par le BM : <b>' + esc(fc(x.montant_autorise)) + '</b></p><div class="mm-grille-form">' +
